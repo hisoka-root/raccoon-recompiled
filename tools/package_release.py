@@ -47,10 +47,35 @@ SOURCE_FILES = (
     ("src/launcher/game_folder.cpp", "src/launcher/game_folder.cpp"),
     ("src/launcher/game_folder.h", "src/launcher/game_folder.h"),
 )
+# What decides the contents of the game built on the player's PC, besides SOURCE_FILES, the SDK
+# commit and the SDK patches. The setup program's own sources are here for the library versions and
+# build options they hold.
+BUILD_KEY_FILES = (
+    "src/launcher/setup_main.cpp",
+    "src/launcher/setup_plan.cpp",
+    "src/launcher/setup_plan.h",
+    "tools/setup_sdk.py",
+    "tools/apply_sdk_patches.py",
+    "tools/fetch_release_tools.py",
+)
 
 
 class PackageError(Exception):
     pass
+
+
+def build_key(project_root: Path, sdk_commit: str) -> str:
+    """Setup rebuilds the game only when this differs from the key it last built with.
+
+    It hashes the inputs, not the SDK's binaries, which differ on every release build.
+    """
+    names = [source for source, _ in SOURCE_FILES] + list(BUILD_KEY_FILES)
+    names += sorted(f"patches/{path.name}" for path in (project_root / "patches").glob("*.patch"))
+    digest = hashlib.sha256(sdk_commit.encode())
+    for name in names:
+        content = (project_root / name).read_bytes().replace(b"\r\n", b"\n")
+        digest.update(f"\0{name}\0{len(content)}\0".encode() + content)
+    return f"build-{digest.hexdigest()[:16]}"
 
 
 def _tree(folder: Path, prefix: str, keep=lambda path: True) -> list[tuple[Path, str]]:
@@ -179,7 +204,11 @@ def main(argv: list[str] | None = None) -> int:
     try:
         OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
         version_file = OUTPUT_DIR / "version.txt"
-        version_file.write_text(args.version, encoding="utf-8")
+        sdk_commit = subprocess.run(
+            ["git", "-C", str(SDK_SOURCE), "rev-parse", "HEAD"],
+            check=True, capture_output=True, text=True,
+        ).stdout.strip()
+        version_file.write_text(build_key(PROJECT_ROOT, sdk_commit), encoding="utf-8")
         files = collect_files(
             version_file=version_file, launcher=args.launcher, sdk=args.sdk, llvm=args.llvm,
             cmake=args.cmake, ninja=args.ninja, xwin=args.xwin, runtime_dir=args.runtime_dir,
@@ -188,7 +217,7 @@ def main(argv: list[str] | None = None) -> int:
         digest = write_archive(files, archive)
         source = OUTPUT_DIR / f"ffmpeg-source-{FFMPEG_COMMIT[:8]}.zip"
         write_ffmpeg_source(source)
-    except (PackageError, OSError) as error:
+    except (PackageError, OSError, subprocess.CalledProcessError) as error:
         print(f"Packaging failed: {error}", file=sys.stderr)
         return 1
     print(f"{archive.name}: {len(files)} files, sha256 {digest}")

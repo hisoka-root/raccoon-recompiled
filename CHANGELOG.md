@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.3
+
+- Faster updates: setup now rebuilds the game only when something that goes into it has changed. Updating to 0.1.3 itself still rebuilds once.
+
 ## 0.1.2
 
 - Fixed setup failing with "Compiling failed" for players west of UTC, including the Americas, during the hours just after a release was published.

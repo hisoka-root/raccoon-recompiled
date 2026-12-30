@@ -7,12 +7,14 @@ import zipfile
 from pathlib import Path
 
 from tools.package_release import (
+    BUILD_KEY_FILES,
     LLVM_PROGRAMS,
     PROGRAM,
     PROJECT_ROOT,
     RUNTIME_FILES,
     SOURCE_FILES,
     PackageError,
+    build_key,
     collect_files,
     is_release_sdk_file,
     write_archive,
@@ -63,6 +65,27 @@ class PackageReleaseTests(unittest.TestCase):
         self.assertIn(PROGRAM, names)
         self.assertIn("build-kit/source/CMakeLists.txt", names)
         self.assertFalse([name for name in names if "generated" in name or name.endswith(".xex")])
+
+    def test_build_key_changes_only_with_the_build_inputs(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            project = Path(temporary_directory)
+            names = [source for source, _ in SOURCE_FILES] + list(BUILD_KEY_FILES)
+            _touch(*(project / name for name in names), project / "patches" / "0001-a.patch")
+            key = build_key(project, "commit")
+
+            _touch(project / "CHANGELOG.md", project / "packaging/recomplauncher/recomplauncher.json")
+            (project / names[0]).write_bytes(b"fixture")
+            self.assertEqual(build_key(project, "commit"), key)
+            self.assertNotEqual(build_key(project, "other commit"), key)
+            for name in (names[0], "src/launcher/setup_main.cpp", "patches/0001-a.patch"):
+                (project / name).write_bytes(b"changed")
+                self.assertNotEqual(build_key(project, "commit"), key, name)
+                (project / name).write_bytes(b"fixture")
+
+            (project / names[0]).write_bytes(b"a\r\nb")
+            windows_key = build_key(project, "commit")
+            (project / names[0]).write_bytes(b"a\nb")
+            self.assertEqual(build_key(project, "commit"), windows_key)
 
     def test_archive_files_are_never_dated_in_the_future(self) -> None:
         with tempfile.TemporaryDirectory() as temporary_directory:
