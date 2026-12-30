@@ -59,14 +59,20 @@ void ShowError(const std::string& problem) {
   rex::ShowMessageBox(rex::MessageType::kError, "Raccoon Recompiled\n\n" + problem);
 }
 
-std::filesystem::path FolderFromEnvironment() {
+// Returns the folder an environment variable names, or an empty path.
 #ifdef _WIN32
-  const wchar_t* value = _wgetenv(L"ORC_GAME_DIR");
-#else
-  const char* value = std::getenv("ORC_GAME_DIR");
-#endif
+std::filesystem::path FolderFromEnvironment(const wchar_t* name) {
+  const wchar_t* value = _wgetenv(name);
   return value ? std::filesystem::path(value) : std::filesystem::path();
 }
+#define ORC_ENV_NAME(name) L##name
+#else
+std::filesystem::path FolderFromEnvironment(const char* name) {
+  const char* value = std::getenv(name);
+  return value ? std::filesystem::path(value) : std::filesystem::path();
+}
+#define ORC_ENV_NAME(name) name
+#endif
 
 // The remembered folder is stored as one line of UTF-8.
 std::filesystem::path ReadRememberedFolder(const std::filesystem::path& file) {
@@ -132,6 +138,18 @@ class RaccoonRecompiledApp : public rex::app::TitleApp {
       return result;
     }
 
+    // RecompLauncher keeps saves and caches in the folder it names, so updates leave them alone.
+    // Without it they stay in user/ beside the program.
+    if (const auto data = FolderFromEnvironment(ORC_ENV_NAME("RECOMPLAUNCHER_DATA"));
+        !data.empty()) {
+      const std::u8string text = data.u8string();
+      if (auto result = settings.SetText(rex::SettingLayer::kTitle, "app.user_root",
+                                         std::string(text.begin(), text.end()));
+          !result) {
+        return result;
+      }
+    }
+
     return rex::Ok();
   }
 
@@ -146,7 +164,7 @@ class RaccoonRecompiledApp : public rex::app::TitleApp {
     std::filesystem::path folder = paths.game_root.Get();
     const bool given = !folder.empty();
     if (!given) {
-      folder = FolderFromEnvironment();
+      folder = FolderFromEnvironment(ORC_ENV_NAME("ORC_GAME_DIR"));
     }
     if (!folder.empty()) {
       // A folder named explicitly is never silently swapped for another one.

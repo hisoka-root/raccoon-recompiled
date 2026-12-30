@@ -1,0 +1,24 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "name": "Raccoon Recompiled",
+  "repo": "hisoka-root/raccoon-recompiled",
+  "inputs": [
+    {
+      "id": "game",
+      "label": "Your extracted US Xbox 360 game folder",
+      "help": "The folder with default.xex directly inside it. Disc images are not supported.",
+      "formats": [{ "type": "folder" }],
+      "check": { "file": "default.xex", "ids": ["4343081D"] }
+    }
+  ],
+  "start": {
+    "program": ["raccoon_recompiled.exe"],
+    "args": ["--game_data_root={input:game}"],
+    "opens": "game"
+  },
+  "saves": ["{data}/B13EBABEBABEBABE"],
+  "system": {
+    "windows": { "version": "10" }
+  }
+}
