@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import argparse
 import os
 import shutil
 import subprocess
@@ -22,7 +23,12 @@ def _run(command: list[str], cwd: Path) -> bool:
         return False
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--config", help="install one configuration, such as Release")
+    args = parser.parse_args(argv)
+    config = ["--config", args.config] if args.config else []
+
     if os.name == "nt":
         preset = "win-amd64"
         required_tools = ("git", "cmake", "ninja", "clang", "clang++")
@@ -49,7 +55,7 @@ def main() -> int:
         print("SDK configure failed.", file=sys.stderr)
         return 1
     if not _run(
-        ["cmake", "--build", f"out/build/{preset}", "--target", "install", "--parallel"],
+        ["cmake", "--build", f"out/build/{preset}", *config, "--target", "install", "--parallel"],
         SDK_ROOT,
     ):
         print("SDK build/install failed.", file=sys.stderr)

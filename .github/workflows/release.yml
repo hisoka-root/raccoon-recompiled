@@ -1,0 +1,91 @@
+name: Release
+
+# Builds the release on GitHub's machines. It needs no game files: the release holds the setup
+# program, the SDK and the compiler, and each player's PC builds the game from their own copy.
+# It creates a draft release, which stays private until it is published by hand.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version such as 0.1.0
+        required: true
+
+permissions:
+  contents: write
+
+concurrency: release
+
+jobs:
+  windows:
+    if: github.ref == 'refs/heads/master'
+    runs-on: windows-latest
+    timeout-minutes: 180
+    env:
+      VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Fetch the pinned tools
+        run: python tools/fetch_release_tools.py out/tools
+      - name: Load the Visual Studio environment
+        shell: pwsh
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
+          $before = @{}; Get-ChildItem env: | ForEach-Object { $before[$_.Name] = $_.Value }
+          cmd /c "`"$vs\VC\Auxiliary\Build\vcvars64.bat`" >nul && set" | ForEach-Object {
+            $name, $value = $_ -split '=', 2
+            if ($name -and $before[$name] -ne $value) { "$name=$value" >> $env:GITHUB_ENV }
+          }
+          "$env:GITHUB_WORKSPACE\out\tools\ninja" >> $env:GITHUB_PATH
+          "$env:GITHUB_WORKSPACE\out\tools\cmake\bin" >> $env:GITHUB_PATH
+          "$env:GITHUB_WORKSPACE\out\tools\llvm\bin" >> $env:GITHUB_PATH
+      - name: Build the SDK
+        run: python tools/setup_sdk.py --config Release
+      - name: Build and test the setup program
+        shell: cmd
+        run: |
+          cmake -S . -B out/build/launcher -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DORC_BUILD_LAUNCHER=ON || exit /b 1
+          cmake --build out/build/launcher || exit /b 1
+          ctest --test-dir out/build/launcher --output-on-failure || exit /b 1
+          python -m unittest discover -s tests -p "test_*.py" || exit /b 1
+      - name: Package
+        shell: pwsh
+        run: |
+          $runtime = Get-ChildItem "$env:VCToolsRedistDir\x64\Microsoft.VC*.CRT" | Select-Object -Last 1
+          python tools/package_release.py $env:VERSION `
+            --launcher out/build/launcher/orc_launcher.exe `
+            --sdk third_party/rexglue-sdk/out/install/win-amd64 `
+            --llvm out/tools/llvm --cmake out/tools/cmake --ninja out/tools/ninja/ninja.exe `
+            --xwin out/tools/xwin/xwin.exe --tool-licenses out/tools/licenses `
+            --runtime-dir $runtime.FullName
+          exit $LASTEXITCODE
+      # Compiles and links with only what the release ships plus the libraries a player downloads.
+      # Downloading them accepts Microsoft's license terms for this run.
+      - name: Check the packaged compiler
+        shell: cmd
+        run: |
+          python -I -c "import sys,zipfile;zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])" out/release/RaccoonRecompiled-v%VERSION%-Windows-x64.zip "%RUNNER_TEMP%\rr check" || exit /b 1
+          set "KIT=%RUNNER_TEMP%\rr check\build-kit"
+          "%KIT%\tools\xwin\xwin.exe" --accept-license --http-retry 3 --manifest-version 17 --crt-version 14.44.17.14 --sdk-version 10.0.26100 --cache-dir "%RUNNER_TEMP%\xwin-cache" splat --disable-symlinks --use-winsysroot-style --preserve-ms-arch-notation --output "%RUNNER_TEMP%\ms" || exit /b 1
+          set "INCLUDE="
+          set "LIB="
+          set "PATH=%KIT%\tools\llvm\bin;%KIT%\tools\ninja;%SystemRoot%\System32;%SystemRoot%"
+          set "ROOT=%RUNNER_TEMP:\=/%"
+          "%KIT%\tools\cmake\bin\cmake.exe" -S "%KIT%\source" -B "%RUNNER_TEMP%\check-build" -G Ninja -DCMAKE_BUILD_TYPE=Release "-DCMAKE_TOOLCHAIN_FILE=%ROOT%/rr check/build-kit/source/toolchain.cmake" "-DORC_TOOLS_DIR=%ROOT%/rr check/build-kit/tools" "-DORC_MS_ROOT=%ROOT%/ms" "-DCMAKE_PREFIX_PATH=%ROOT%/rr check/build-kit/sdk" || exit /b 1
+          "%KIT%\tools\cmake\bin\cmake.exe" --build "%RUNNER_TEMP%\check-build" --target excrypt || exit /b 1
+      - name: Create the draft release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v$env:VERSION" `
+            "out/release/RaccoonRecompiled-v$env:VERSION-Windows-x64.zip" `
+            "out/release/RaccoonRecompiled-v$env:VERSION-Windows-x64.zip.sha256" `
+            (Get-Item out/release/ffmpeg-source-*.zip).FullName `
+            --draft --target $env:GITHUB_SHA --title "Raccoon Recompiled v$env:VERSION" `
+            --notes "No game files or game code are included: your PC builds the game from your own copy of the US Xbox 360 release. Windows x64. Not affiliated with Capcom."
+          exit $LASTEXITCODE

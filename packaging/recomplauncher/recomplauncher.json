@@ -17,6 +17,26 @@
     "args": ["--game_data_root={input:game}"],
     "opens": "game"
   },
+  "prepare": {
+    "program": ["raccoon_recompiled.exe"],
+    "args": ["--prepare", "--game_data_root={input:game}"],
+    "label": "Building the game from your copy",
+    "done": ["{install}/built/raccoon_recompiled.exe"],
+    "options": [
+      {
+        "id": "microsoft_license",
+        "label": "Download Microsoft's C++ and Windows libraries",
+        "note": "Needed to build the game on your PC. About 600 MB, once.",
+        "os": ["windows"],
+        "required": true,
+        "args": ["--accept-microsoft-license"],
+        "license": {
+          "name": "Microsoft Software License Terms",
+          "url": "https://visualstudio.microsoft.com/license-terms/"
+        }
+      }
+    ]
+  },
   "saves": ["{data}/B13EBABEBABEBABE"],
   "system": {
     "windows": { "version": "10" }

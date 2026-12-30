@@ -7,51 +7,81 @@ import zipfile
 from pathlib import Path
 
 from tools.package_release import (
-    PROGRAM_FILES,
+    LLVM_PROGRAMS,
+    PROGRAM,
     PROJECT_ROOT,
     RUNTIME_FILES,
+    SOURCE_FILES,
     PackageError,
     collect_files,
+    is_release_sdk_file,
     write_archive,
 )
 
 
-def _touch(path: Path) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(b"fixture")
+def _touch(*paths: Path) -> None:
+    for path in paths:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"fixture")
+
+
+def _inputs(work: Path) -> dict[str, Path]:
+    project, sdk, llvm, cmake = work / "project", work / "sdk", work / "llvm", work / "cmake"
+    for source, _ in SOURCE_FILES:
+        _touch(project / source)
+    for name in ("README.md", "CHANGELOG.md", "LICENSE", "THIRD_PARTY_NOTICES.md",
+                 "packaging/recomplauncher/recomplauncher.json",
+                 "third_party/rexglue-sdk/thirdparty/excrypt/src/excrypt.h"):
+        _touch(project / name)
+    _touch(sdk / "bin" / "rexglue.exe", sdk / "licenses" / "LICENSE")
+    _touch(*(llvm / "bin" / name for name in LLVM_PROGRAMS))
+    _touch(llvm / "lib" / "clang" / "22" / "include" / "stddef.h")
+    _touch(cmake / "bin" / "cmake.exe", cmake / "share" / "cmake" / "Modules" / "a.cmake")
+    _touch(*(work / "runtime" / name for name in RUNTIME_FILES))
+    _touch(work / "tool-licenses" / "LLVM.txt")
+    _touch(work / "launcher.exe", work / "version.txt", work / "ninja.exe", work / "xwin.exe")
+    return {
+        "version_file": work / "version.txt", "launcher": work / "launcher.exe", "sdk": sdk,
+        "llvm": llvm, "cmake": cmake, "ninja": work / "ninja.exe", "xwin": work / "xwin.exe",
+        "runtime_dir": work / "runtime", "project_root": project,
+        "tool_licenses": work / "tool-licenses",
+    }
 
 
 class PackageReleaseTests(unittest.TestCase):
-    def test_archive_holds_only_named_files(self) -> None:
+    def test_archive_holds_no_game_or_translated_code(self) -> None:
         with tempfile.TemporaryDirectory() as temporary_directory:
             work = Path(temporary_directory)
-            build, runtime, licenses = work / "build", work / "runtime", work / "licenses"
-            for name in PROGRAM_FILES:
-                _touch(build / name)
-            for name in RUNTIME_FILES:
-                _touch(runtime / name)
-            _touch(licenses / "LICENSE")
-            _touch(build / "user" / "vfs_compat_overlay" / "audio.bnk")
-            _touch(build / "default.xex")
+            inputs = _inputs(work)
+            _touch(inputs["project_root"] / "generated" / "default" / "recomp.0.cpp")
+            _touch(inputs["project_root"] / "default.xex")
 
-            files = collect_files(build, runtime, licenses, PROJECT_ROOT)
-            write_archive(files, work / "release.zip")
+            write_archive(collect_files(**inputs), work / "release.zip")
             with zipfile.ZipFile(work / "release.zip") as archive:
                 names = set(archive.namelist())
 
-        expected = {*PROGRAM_FILES, *RUNTIME_FILES, "recomplauncher.json", "README.md", "CHANGELOG.md",
-                    "LICENSE", "THIRD_PARTY_NOTICES.md",
-                    "licenses/LICENSE"}
-        self.assertEqual(names, expected)
+        self.assertIn(PROGRAM, names)
+        self.assertIn("build-kit/source/CMakeLists.txt", names)
+        self.assertFalse([name for name in names if "generated" in name or name.endswith(".xex")])
 
-    def test_reports_missing_program_files(self) -> None:
+    def test_reports_missing_files(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            inputs = _inputs(Path(temporary_directory))
+            inputs["xwin"].unlink()
+            with self.assertRaisesRegex(PackageError, "xwin.exe"):
+                collect_files(**inputs)
+
+    def test_debug_sdk_builds_are_left_out(self) -> None:
         with tempfile.TemporaryDirectory() as temporary_directory:
             work = Path(temporary_directory)
-            _touch(work / "licenses" / "LICENSE")
-            with self.assertRaisesRegex(PackageError, "raccoon_recompiled.exe"):
-                collect_files(work, work, work / "licenses", PROJECT_ROOT)
+            names = ("rexhid.dll", "rexhidd.dll", "rexhidrd.dll", "rexgpu-xenos-d3d12.dll",
+                     "rexbase.pdb", "SDL3sharedTargets-debug.cmake")
+            _touch(*(work / name for name in names))
+            kept = [name for name in names if is_release_sdk_file(work / name)]
 
-    def test_launcher_manifest_is_valid_json(self) -> None:
+        self.assertEqual(kept, ["rexhid.dll", "rexgpu-xenos-d3d12.dll"])
+
+    def test_launcher_manifest_is_consistent(self) -> None:
         manifest = json.loads(
             (PROJECT_ROOT / "packaging" / "recomplauncher" / "recomplauncher.json").read_text(
                 encoding="utf-8"
@@ -59,7 +89,10 @@ class PackageReleaseTests(unittest.TestCase):
         )
 
         self.assertEqual(manifest["format"], 1)
-        self.assertIn(manifest["start"]["program"][0], PROGRAM_FILES)
+        self.assertEqual(manifest["start"]["program"][0], PROGRAM)
+        self.assertEqual(manifest["prepare"]["program"][0], PROGRAM)
+        option = manifest["prepare"]["options"][0]
+        self.assertTrue(option["required"] and option["license"]["url"].startswith("https://"))
 
 
 if __name__ == "__main__":

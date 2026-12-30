@@ -27,7 +27,7 @@ Only one copy of the game has been tested, and the build tools accept only that 
 | `default.xex` SHA-256 | `fe7fe92ebab218ec9c1734efadf201e6515d8a536595119dae19d195a56053bc` |
 | Extracted folder | 3,229 files, 4,782,249,824 bytes |
 
-The build tools require the executable, the file count and the total size to match. The built game checks the `default.xex` checksum and that the five `*_sh.xex` modules are present. Title updates are not applied by this project and no updated executable has been tested. Other regions, other releases and the PC version of the game are not supported.
+The build scripts require the executable, the file count and the total size to match. A release checks the `default.xex` checksum and that the five `*_sh.xex` modules are present. Title updates are not applied by this project and no updated executable has been tested. Other regions, other releases and the PC version of the game are not supported.
 
 To check your `default.xex` in PowerShell:
 
@@ -54,9 +54,16 @@ To check the whole folder, set `ORC_GAME_DIR` and run `python tools/validate_gam
 
 Check the [Releases](https://github.com/hisoka-root/raccoon-recompiled/releases) page for downloads. If none is listed, build it yourself from your own game files.
 
-A release is the program only. It contains code translated from the game's executable, and none of the game's art, audio, video or data files, so it still needs your own copy to run.
+## Installing a release
 
-## Building on Windows
+A release holds **no game files and no code translated from them**. It holds a setup program, the SDK and a compiler, and it builds the game on your PC from your own copy. Expect a few minutes and about 4 GB of free space.
+
+- **With [RecompLauncher](https://recomplauncher.com):** pick your game folder, accept Microsoft's license terms for the download, and let it set up.
+- **By hand:** unzip into a folder you can write to (not Program Files) and start `raccoon_recompiled.exe`. It asks for your game folder, then asks you to accept the license terms.
+
+Setup downloads about 600 MB of Microsoft's C++ and Windows libraries, under [Microsoft's license terms](https://visualstudio.microsoft.com/license-terms/). Nothing else is downloaded, and Visual Studio is not needed. The game is built into `built\`, saves and settings go to `user\` (or where RecompLauncher says), and a failed setup leaves its details in `setup.log`. That log can quote code translated from the game, so do not post it publicly. Do not share the `built` folder.
+
+## Building from source on Windows
 
 You need:
 
@@ -83,13 +90,9 @@ Start `out\build\win-amd64\RelWithDebInfo\raccoon_recompiled.exe`. The first tim
 
 `setup_sdk.py` applies the patches in [`patches/`](patches) to the pinned SDK and builds it. `codegen.py` checks your game folder against [`known_builds.toml`](known_builds.toml) and generates code from it into ignored folders.
 
-## Making a release package
+## Making a release
 
-With `ORC_GAME_DIR` set, this runs every build step and packages the result into `out\release`:
-
-```powershell
-tools\build_release.cmd 0.1.0
-```
+The [Release workflow](.github/workflows/release.yml) builds it on GitHub and creates a draft: run it from the Actions tab with a version such as `0.1.0`, then check the draft and publish it. It needs no game files.
 
 ## Controls
 

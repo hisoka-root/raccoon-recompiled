@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
-"""Zip a Windows Release build for players. Takes files by name, so nothing else gets in."""
+"""Zip the Windows release: the setup program and what it needs to build the game.
+
+The release holds no game files and no code translated from them. Files are taken by name or
+from the SDK and tool installs, never from a game build, so nothing else gets in.
+"""
 
 from __future__ import annotations
 
 import argparse
 import hashlib
-import os
 import re
 import subprocess
 import sys
@@ -13,36 +16,35 @@ import zipfile
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
-BUILD_DIR = PROJECT_ROOT / "out" / "build" / "win-amd64" / "Release"
 OUTPUT_DIR = PROJECT_ROOT / "out" / "release"
-FFMPEG_DIR = PROJECT_ROOT / "third_party" / "rexglue-sdk" / "thirdparty" / "FFmpeg"
+SDK_SOURCE = PROJECT_ROOT / "third_party" / "rexglue-sdk"
+FFMPEG_DIR = SDK_SOURCE / "thirdparty" / "FFmpeg"
 # The commit THIRD_PARTY_NOTICES.md names. The LGPL requires offering exactly the source used.
 FFMPEG_COMMIT = "0604b464c7cb4ebc94940cf1f324a3b26b87717c"
-SDK_LICENSES = (
-    PROJECT_ROOT / "third_party" / "rexglue-sdk" / "out" / "install" / "win-amd64" / "licenses"
-)
 
-MODULES = ("EffectJobs", "FractureJobs", "GameJobs", "RenderJobs", "SkinnyJobs")
-PROGRAM_FILES = (
-    "raccoon_recompiled.exe",
-    *(f"raccoon_recompiled_{name}_sh.dll" for name in MODULES),
-    "SDL3.dll",
-    "TracyClient.dll",
-    *(
-        f"rex{name}.dll"
-        for name in (
-            "app", "apu", "apu-sdl3", "base", "filesystem", "gpu", "gpu-xenos-d3d12",
-            "gpu-xenos-null", "gpu-xenos-vulkan", "hid", "hid-sdl3", "hid-xinput", "kernel",
-            "ppc", "ui", "ui-sdl3", "xam", "xbdm",
-        )
-    ),
-)
-# Microsoft Visual C++ runtime files the build imports, shipped beside the program.
+PROGRAM = "raccoon_recompiled.exe"
+KIT = "build-kit"
+# Microsoft Visual C++ runtime files the built game imports, shipped beside it.
 RUNTIME_FILES = (
     "msvcp140.dll",
     "msvcp140_atomic_wait.dll",
     "vcruntime140.dll",
     "vcruntime140_1.dll",
+)
+LLVM_PROGRAMS = (
+    "clang.exe", "clang++.exe", "lld-link.exe", "llvm-ar.exe", "llvm-ranlib.exe", "llvm-rc.exe",
+)
+# The project's own files the player-side build compiles, as (source, name under source/).
+SOURCE_FILES = (
+    ("packaging/player/CMakeLists.txt", "CMakeLists.txt"),
+    ("packaging/player/toolchain.cmake", "toolchain.cmake"),
+    ("cmake/orc_title.cmake", "orc_title.cmake"),
+    ("known_builds.toml", "known_builds.toml"),
+    ("config/raccoon_manifest.toml.in", "config/raccoon_manifest.toml.in"),
+    ("src/runtime/recompiled_main.cpp", "src/runtime/recompiled_main.cpp"),
+    ("src/runtime/recompiled_hooks.cpp", "src/runtime/recompiled_hooks.cpp"),
+    ("src/launcher/game_folder.cpp", "src/launcher/game_folder.cpp"),
+    ("src/launcher/game_folder.h", "src/launcher/game_folder.h"),
 )
 
 
@@ -50,26 +52,69 @@ class PackageError(Exception):
     pass
 
 
+def _tree(folder: Path, prefix: str, keep=lambda path: True) -> list[tuple[Path, str]]:
+    files = [
+        (path, f"{prefix}/{path.relative_to(folder).as_posix()}")
+        for path in sorted(folder.rglob("*"))
+        if path.is_file() and keep(path)
+    ]
+    if not files:
+        raise PackageError(f"nothing to package from {folder}")
+    return files
+
+
+def is_release_sdk_file(path: Path) -> bool:
+    """Leaves out symbols, logs and the SDK's debug and relwithdebinfo builds."""
+    if path.suffix == ".pdb" or "logs" in path.parts:
+        return False
+    # The package config files of those builds, which check that their libraries exist.
+    if path.suffix == ".cmake" and path.stem.lower().endswith(("-debug", "-relwithdebinfo")):
+        return False
+    if path.suffix in (".dll", ".lib", ".exe"):
+        # A debug build is named after its release build plus "d" or "rd".
+        for ending in ("rd", "d"):
+            if path.stem.endswith(ending):
+                if path.with_name(path.stem[: -len(ending)] + path.suffix).is_file():
+                    return False
+    return True
+
+
 def collect_files(
-    build_dir: Path, runtime_dir: Path, licenses_dir: Path, project_root: Path
+    *, version_file: Path, launcher: Path, sdk: Path, llvm: Path, cmake: Path, ninja: Path,
+    xwin: Path, runtime_dir: Path, tool_licenses: Path, project_root: Path = PROJECT_ROOT,
 ) -> list[tuple[Path, str]]:
     """Returns (source, name in the archive) pairs, or raises if any source is missing."""
-    files = [(build_dir / name, name) for name in PROGRAM_FILES]
-    files += [(runtime_dir / name, name) for name in RUNTIME_FILES]
-    files += [
+    files = [
+        (launcher, PROGRAM),
+        (version_file, f"{KIT}/version.txt"),
         (project_root / "packaging" / "recomplauncher" / "recomplauncher.json",
          "recomplauncher.json"),
-        (project_root / "README.md", "README.md"),
-        (project_root / "CHANGELOG.md", "CHANGELOG.md"),
-        (project_root / "LICENSE", "LICENSE"),
-        (project_root / "THIRD_PARTY_NOTICES.md", "THIRD_PARTY_NOTICES.md"),
     ]
-    licenses = sorted(path for path in licenses_dir.rglob("*") if path.is_file())
-    if not licenses:
-        raise PackageError("the SDK's license folder is missing; run tools/setup_sdk.py")
-    files += [
-        (path, "licenses/" + path.relative_to(licenses_dir).as_posix()) for path in licenses
-    ]
+    files += [(project_root / name, name)
+              for name in ("README.md", "CHANGELOG.md", "LICENSE", "THIRD_PARTY_NOTICES.md")]
+    files += [(project_root / source, f"{KIT}/source/{name}") for source, name in SOURCE_FILES]
+    excrypt = project_root / "third_party" / "rexglue-sdk" / "thirdparty" / "excrypt"
+    files += _tree(excrypt / "src", f"{KIT}/source/excrypt/src",
+                   lambda path: path.suffix in (".c", ".cpp", ".h", ".hpp", ".inl"))
+    files += _tree(sdk, f"{KIT}/sdk", is_release_sdk_file)
+    files += [(llvm / "bin" / name, f"{KIT}/tools/llvm/bin/{name}") for name in LLVM_PROGRAMS]
+    # Clang's own headers and runtime library. Other DLLs the tools need sit beside them.
+    files += [(path, f"{KIT}/tools/llvm/bin/{path.name}")
+              for path in sorted((llvm / "bin").glob("*.dll"))
+              if path.name.lower().startswith(("msvcp", "vcruntime", "zlib", "libzstd", "libxml"))]
+    files += _tree(llvm / "lib" / "clang", f"{KIT}/tools/llvm/lib/clang",
+                   lambda path: "include" in path.parts
+                   or path.name.startswith("clang_rt.builtins-x86_64"))
+    files.append((cmake / "bin" / "cmake.exe", f"{KIT}/tools/cmake/bin/cmake.exe"))
+    files += _tree(cmake / "share", f"{KIT}/tools/cmake/share",
+                   lambda path: not {"Help", "Licenses"} & set(path.parts))
+    files.append((ninja, f"{KIT}/tools/ninja/ninja.exe"))
+    files.append((xwin, f"{KIT}/tools/xwin/xwin.exe"))
+    # For the built game, and beside the SDK's own tools for a PC without them installed.
+    files += [(runtime_dir / name, f"{folder}/{name}")
+              for folder in (f"{KIT}/runtime", f"{KIT}/sdk/bin") for name in RUNTIME_FILES]
+    files += _tree(tool_licenses, "licenses/tools")
+    files += _tree(sdk / "licenses", "licenses")
     missing = [name for source, name in files if not source.is_file()]
     if missing:
         raise PackageError("missing files: " + ", ".join(missing))
@@ -107,35 +152,38 @@ def write_ffmpeg_source(archive: Path) -> None:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("version", help="release version, such as 0.1.0")
-    parser.add_argument(
-        "--runtime-dir",
-        type=Path,
-        help="folder with the Visual C++ runtime DLLs; found from a developer prompt by default",
-    )
+    parser.add_argument("--launcher", type=Path, required=True, help="the built orc_launcher.exe")
+    parser.add_argument("--sdk", type=Path, required=True, help="installed SDK folder")
+    parser.add_argument("--llvm", type=Path, required=True, help="LLVM folder holding bin and lib")
+    parser.add_argument("--cmake", type=Path, required=True, help="CMake folder holding bin and share")
+    parser.add_argument("--ninja", type=Path, required=True, help="ninja.exe")
+    parser.add_argument("--xwin", type=Path, required=True, help="xwin.exe")
+    parser.add_argument("--runtime-dir", type=Path, required=True,
+                        help="folder with the Visual C++ runtime DLLs")
+    parser.add_argument("--tool-licenses", type=Path, required=True,
+                        help="folder with the license texts of the tools")
     args = parser.parse_args(argv)
     if not re.fullmatch(r"\d+\.\d+\.\d+", args.version):
         print("The version must look like 0.1.0.", file=sys.stderr)
         return 2
-    runtime_dir = args.runtime_dir
-    if runtime_dir is None:
-        redist = os.environ.get("VCToolsRedistDir")
-        found = sorted(Path(redist).glob("x64/Microsoft.VC*.CRT")) if redist else []
-        if not found:
-            print("Run from a Visual Studio x64 developer prompt, or pass --runtime-dir.",
-                  file=sys.stderr)
-            return 2
-        runtime_dir = found[-1]
     archive = OUTPUT_DIR / f"RaccoonRecompiled-v{args.version}-Windows-x64.zip"
     try:
-        files = collect_files(BUILD_DIR, runtime_dir, SDK_LICENSES, PROJECT_ROOT)
+        OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+        version_file = OUTPUT_DIR / "version.txt"
+        version_file.write_text(args.version, encoding="utf-8")
+        files = collect_files(
+            version_file=version_file, launcher=args.launcher, sdk=args.sdk, llvm=args.llvm,
+            cmake=args.cmake, ninja=args.ninja, xwin=args.xwin, runtime_dir=args.runtime_dir,
+            tool_licenses=args.tool_licenses,
+        )
         digest = write_archive(files, archive)
         source = OUTPUT_DIR / f"ffmpeg-source-{FFMPEG_COMMIT[:8]}.zip"
         write_ffmpeg_source(source)
     except (PackageError, OSError) as error:
         print(f"Packaging failed: {error}", file=sys.stderr)
         return 1
-    print(f"{archive.relative_to(PROJECT_ROOT)}: {len(files)} files, sha256 {digest}")
-    print(f"{source.relative_to(PROJECT_ROOT)}: upload this with the release")
+    print(f"{archive.name}: {len(files)} files, sha256 {digest}")
+    print(f"{source.name}: upload this with the release")
     return 0
 
 

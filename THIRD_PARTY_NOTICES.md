@@ -10,7 +10,7 @@ This software uses libraries from the [FFmpeg](https://ffmpeg.org) project under
 - Exact source used: commit [`0604b464c7cb4ebc94940cf1f324a3b26b87717c`](https://github.com/wmarti/FFmpeg/tree/0604b464c7cb4ebc94940cf1f324a3b26b87717c) of `wmarti/FFmpeg`. Each release also offers it for download as `ffmpeg-source-0604b464.zip`, beside the program.
 - Build scripts: [ReXGlue SDK v0.15.0](https://github.com/rexglue/rexglue-sdk/tree/v0.15.0), with the patches in this repository.
 
-You may modify FFmpeg and replace `rexkernel.dll` with your own build of it: change the source in the SDK's `thirdparty/FFmpeg` folder, run `python tools/setup_sdk.py`, build the game, and copy the new `rexkernel.dll` over the one in the release. Nothing in this project's terms forbids modifying the software for your own use or reverse engineering it to debug such changes to the LGPL libraries.
+You may modify FFmpeg and replace `rexkernel.dll` with your own build of it: change the source in the SDK's `thirdparty/FFmpeg` folder, run `python tools/setup_sdk.py`, build the game, and copy the new `rexkernel.dll` over the one in the release's `build-kit\sdk\bin` folder and its `built` folder. Nothing in this project's terms forbids modifying the software for your own use or reverse engineering it to debug such changes to the LGPL libraries.
 
 ## ReXGlue SDK and Xenia
 
@@ -19,6 +19,14 @@ The `rex*.dll` libraries are built from the [ReXGlue SDK](https://github.com/rex
 ## Other libraries
 
 The SDK includes further components, among them SDL3, Dear ImGui, spdlog, toml++, TLSF, xxHash, SIMDe, Tracy, glslang, Vulkan headers and libmspack. Each has its own folder under `licenses`.
+
+## Build tools in a release
+
+A release carries tools that build the game on your PC, unmodified, from their projects' own releases: [LLVM/Clang](https://llvm.org) (Apache 2.0 with LLVM exceptions), [CMake](https://cmake.org) (BSD 3-Clause), [Ninja](https://ninja-build.org) (Apache 2.0) and [xwin](https://github.com/Jake-Shadle/xwin) (MIT or Apache 2.0). License texts: `licenses/tools`. The encryption routines it compiles are [ExCrypt](https://github.com/emoose/ExCrypt), under the license in `licenses/excrypt`.
+
+## Microsoft libraries downloaded at setup
+
+Setup downloads the Microsoft C++ and Windows SDK headers and libraries from Microsoft, only after you accept the [Microsoft Software License Terms](https://visualstudio.microsoft.com/license-terms/). They are not part of this project or its releases.
 
 ## Microsoft Visual C++ runtime
 

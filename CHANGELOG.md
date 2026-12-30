@@ -2,13 +2,14 @@
 
 ## 0.1.0
 
-First release. Windows x64 only.
+First release. Windows x64 only. The download holds no game code: setup builds the game on your PC from your own copy.
 
 **You need your own legal copy of the US Xbox 360 release**, as an extracted game folder. No game files are included. See the [supported game version](https://github.com/hisoka-root/raccoon-recompiled#supported-game-version).
 
 ### What works
 - The campaign starts and plays with a controller, or with keyboard and mouse if enabled.
 - Asks for your game folder on first run, checks the version and remembers it.
+- Builds the game on your PC, without Visual Studio or administrator rights. Setup downloads Microsoft's C++ and Windows libraries after you accept their license, and needs about 4 GB of space.
 - Works with [RecompLauncher](https://recomplauncher.com) through the included `recomplauncher.json`.
 
 ### Fixed during development

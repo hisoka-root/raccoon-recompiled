@@ -5,9 +5,11 @@ set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 include(CTest)
+include(cmake/orc_title.cmake)
 
 option(ORC_BUILD_RECOMPILED_TITLE "Build the generated title runtime" OFF)
 option(ORC_BUILD_XEX_INSPECTOR "Build the M0 SDK-backed XEX import inspector" OFF)
+option(ORC_BUILD_LAUNCHER "Build the release's setup and start program (Windows)" OFF)
 
 if(ORC_BUILD_RECOMPILED_TITLE OR ORC_BUILD_XEX_INSPECTOR)
     set(REXSDK_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/rexglue-sdk" CACHE PATH "ReXGlue SDK source tree")
@@ -55,41 +57,31 @@ if(BUILD_TESTING)
         tests/native/game_folder_test.cpp src/launcher/game_folder.cpp)
     target_include_directories(orc_game_folder_test PRIVATE src)
     add_test(NAME game_folder COMMAND orc_game_folder_test)
+
+    add_executable(orc_setup_plan_test
+        tests/native/setup_plan_test.cpp src/launcher/setup_plan.cpp)
+    target_include_directories(orc_setup_plan_test PRIVATE src)
+    add_test(NAME setup_plan COMMAND orc_setup_plan_test)
 endif()
 
 if(ORC_BUILD_RECOMPILED_TITLE)
     if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/raccoon_recompiled_manifest.toml")
         message(FATAL_ERROR "Run python tools/codegen.py to create the local ReXGlue manifest")
     endif()
+    orc_add_title("${REXSDK_DIR}/thirdparty/excrypt/src")
+endif()
 
-    rexglue_project(raccoon_recompiled OUTPUT_DIR generated/default)
-
-    set(RACCOON_RECOMPILED_HOST_SOURCES src/runtime/recompiled_hooks.cpp)
-    add_library(raccoon_recompiled_common OBJECT ${RACCOON_RECOMPILED_HOST_SOURCES})
-    rexglue_setup_host_library(raccoon_recompiled_common)
-
-    if(WIN32)
-        add_executable(raccoon_recompiled WIN32 src/runtime/recompiled_main.cpp)
-    else()
-        add_executable(raccoon_recompiled src/runtime/recompiled_main.cpp)
-    endif()
-
-    rexglue_setup_target(raccoon_recompiled)
-    target_link_libraries(raccoon_recompiled PRIVATE raccoon_recompiled_common excrypt)
-    target_sources(raccoon_recompiled PRIVATE src/launcher/game_folder.cpp)
-    target_include_directories(raccoon_recompiled PRIVATE
-        src "${REXSDK_DIR}/thirdparty/excrypt/src")
-
-    # The supported executable's hash has one home, known_builds.toml.
-    file(STRINGS known_builds.toml ORC_KNOWN_HASH_LINE REGEX "^default_xex_sha256")
-    string(REGEX MATCH "[0-9a-f]+\"" ORC_DEFAULT_XEX_SHA256 "${ORC_KNOWN_HASH_LINE}")
-    string(REPLACE "\"" "" ORC_DEFAULT_XEX_SHA256 "${ORC_DEFAULT_XEX_SHA256}")
-    string(LENGTH "${ORC_DEFAULT_XEX_SHA256}" ORC_HASH_LENGTH)
-    if(NOT ORC_HASH_LENGTH EQUAL 64)
-        message(FATAL_ERROR "known_builds.toml must hold exactly one default_xex_sha256")
-    endif()
-    target_compile_definitions(raccoon_recompiled PRIVATE
-        ORC_DEFAULT_XEX_SHA256="${ORC_DEFAULT_XEX_SHA256}")
+# The program that ships in a release and builds the game on the player's PC. Windows only, and
+# needs neither the SDK nor any game file.
+if(ORC_BUILD_LAUNCHER)
+    orc_read_default_xex_hash(ORC_LAUNCHER_XEX_SHA256)
+    add_executable(orc_launcher WIN32
+        src/launcher/setup_main.cpp src/launcher/setup_plan.cpp src/launcher/game_folder.cpp)
+    target_include_directories(orc_launcher PRIVATE src)
+    target_compile_definitions(orc_launcher PRIVATE
+        ORC_DEFAULT_XEX_SHA256="${ORC_LAUNCHER_XEX_SHA256}" UNICODE _UNICODE NOMINMAX)
+    target_link_libraries(orc_launcher PRIVATE bcrypt ole32 shell32 user32)
+    set_property(TARGET orc_launcher PROPERTY MSVC_RUNTIME_LIBRARY MultiThreaded)
 endif()
 
 if(ORC_BUILD_XEX_INSPECTOR)
