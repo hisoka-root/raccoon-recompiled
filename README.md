@@ -27,7 +27,7 @@ Only one copy of the game has been tested, and the build tools accept only that 
 | `default.xex` SHA-256 | `fe7fe92ebab218ec9c1734efadf201e6515d8a536595119dae19d195a56053bc` |
 | Extracted folder | 3,229 files, 4,782,249,824 bytes |
 
-The executable, the file count and the total size must all match, so a folder with added, missing or changed files is rejected. Title updates are not applied by this project and no updated executable has been tested. Other regions, other releases and the PC version of the game are not supported.
+The build tools require the executable, the file count and the total size to match. The built game checks the `default.xex` checksum and that the five `*_sh.xex` modules are present. Title updates are not applied by this project and no updated executable has been tested. Other regions, other releases and the PC version of the game are not supported.
 
 To check your `default.xex` in PowerShell:
 
@@ -73,8 +73,11 @@ $env:ORC_GAME_DIR = "D:\path\to\your\extracted\game"
 python tools/codegen.py
 cmake --preset win-amd64
 cmake --build --preset win-amd64-relwithdebinfo
-python tools/run_game.py --config RelWithDebInfo
 ```
+
+## Running
+
+Start `out\build\win-amd64\RelWithDebInfo\raccoon_recompiled.exe`. The first time, it asks for your extracted game folder and remembers it in `user\game_folder.txt` beside the program. Delete that file to choose again. A launcher or script can name the folder instead with `--game_data_root=<folder>` or the `ORC_GAME_DIR` environment variable.
 
 `setup_sdk.py` applies the patches in [`patches/`](patches) to the pinned SDK and builds it. `codegen.py` checks your game folder against [`known_builds.toml`](known_builds.toml) and generates code from it into ignored folders.
 

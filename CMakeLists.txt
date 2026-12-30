@@ -50,6 +50,11 @@ endif()
 add_executable(orc_runtime src/runtime/main.cpp)
 if(BUILD_TESTING)
     add_test(NAME runtime_smoke COMMAND orc_runtime)
+
+    add_executable(orc_game_folder_test
+        tests/native/game_folder_test.cpp src/launcher/game_folder.cpp)
+    target_include_directories(orc_game_folder_test PRIVATE src)
+    add_test(NAME game_folder COMMAND orc_game_folder_test)
 endif()
 
 if(ORC_BUILD_RECOMPILED_TITLE)
@@ -70,7 +75,21 @@ if(ORC_BUILD_RECOMPILED_TITLE)
     endif()
 
     rexglue_setup_target(raccoon_recompiled)
-    target_link_libraries(raccoon_recompiled PRIVATE raccoon_recompiled_common)
+    target_link_libraries(raccoon_recompiled PRIVATE raccoon_recompiled_common excrypt)
+    target_sources(raccoon_recompiled PRIVATE src/launcher/game_folder.cpp)
+    target_include_directories(raccoon_recompiled PRIVATE
+        src "${REXSDK_DIR}/thirdparty/excrypt/src")
+
+    # The supported executable's hash has one home, known_builds.toml.
+    file(STRINGS known_builds.toml ORC_KNOWN_HASH_LINE REGEX "^default_xex_sha256")
+    string(REGEX MATCH "[0-9a-f]+\"" ORC_DEFAULT_XEX_SHA256 "${ORC_KNOWN_HASH_LINE}")
+    string(REPLACE "\"" "" ORC_DEFAULT_XEX_SHA256 "${ORC_DEFAULT_XEX_SHA256}")
+    string(LENGTH "${ORC_DEFAULT_XEX_SHA256}" ORC_HASH_LENGTH)
+    if(NOT ORC_HASH_LENGTH EQUAL 64)
+        message(FATAL_ERROR "known_builds.toml must hold exactly one default_xex_sha256")
+    endif()
+    target_compile_definitions(raccoon_recompiled PRIVATE
+        ORC_DEFAULT_XEX_SHA256="${ORC_DEFAULT_XEX_SHA256}")
 endif()
 
 if(ORC_BUILD_XEX_INSPECTOR)

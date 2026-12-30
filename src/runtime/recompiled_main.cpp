@@ -1,9 +1,91 @@
+#include <array>
+#include <cstdint>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include <vector>
+
+#include <excrypt_sha2.h>
+
 #include <rex/app/title_app.h>
+#include <rex/kernel/title_paths.h>
 #include <rex/logging/log_category.h>
+#include <rex/path_settings.h>
+#include <rex/platform/process.h>
 #include <rex/settings_registry.h>
 #include <rex/setting.h>
+#include <rex/ui/dialog.h>
+#include <rex/ui/ui_system.h>
 
 #include "generated/default/raccoon_recompiled_init.h"
+#include "launcher/game_folder.h"
+
+namespace {
+
+std::string HashFile(const std::filesystem::path& path) {
+  std::ifstream file(path, std::ios::binary);
+  if (!file) {
+    return {};
+  }
+  EXCRYPT_SHA256_STATE state{};
+  ExCryptSha256Init(&state);
+  std::vector<char> buffer(1 << 20);
+  while (file.read(buffer.data(), static_cast<std::streamsize>(buffer.size())) ||
+         file.gcount() > 0) {
+    ExCryptSha256Update(&state, reinterpret_cast<const uint8_t*>(buffer.data()),
+                        static_cast<uint32_t>(file.gcount()));
+  }
+  if (file.bad()) {
+    return {};
+  }
+  std::array<uint8_t, 32> digest{};
+  ExCryptSha256Final(&state, digest.data(), static_cast<uint32_t>(digest.size()));
+  constexpr char kHex[] = "0123456789abcdef";
+  std::string text;
+  for (uint8_t byte : digest) {
+    text += kHex[byte >> 4];
+    text += kHex[byte & 15];
+  }
+  return text;
+}
+
+std::string CheckFolder(const std::filesystem::path& folder) {
+  return orc::CheckGameFolder(folder, ORC_DEFAULT_XEX_SHA256, HashFile);
+}
+
+// The SDK's in-window message box does not appear this early, so use the native one.
+void ShowError(const std::string& problem) {
+  rex::ShowMessageBox(rex::MessageType::kError, "Raccoon Recompiled\n\n" + problem);
+}
+
+std::filesystem::path FolderFromEnvironment() {
+#ifdef _WIN32
+  const wchar_t* value = _wgetenv(L"ORC_GAME_DIR");
+#else
+  const char* value = std::getenv("ORC_GAME_DIR");
+#endif
+  return value ? std::filesystem::path(value) : std::filesystem::path();
+}
+
+// The remembered folder is stored as one line of UTF-8.
+std::filesystem::path ReadRememberedFolder(const std::filesystem::path& file) {
+  std::ifstream stream(file, std::ios::binary);
+  std::string line;
+  if (!std::getline(stream, line)) {
+    return {};
+  }
+  return std::filesystem::path(std::u8string(line.begin(), line.end()));
+}
+
+void RememberFolder(const std::filesystem::path& file, const std::filesystem::path& folder) {
+  std::error_code error;
+  std::filesystem::create_directories(file.parent_path(), error);
+  const std::u8string text = folder.u8string();
+  std::ofstream(file, std::ios::binary) << std::string(text.begin(), text.end()) << '\n';
+}
+
+}  // namespace
 
 class RaccoonRecompiledApp : public rex::app::TitleApp {
  public:
@@ -53,9 +135,76 @@ class RaccoonRecompiledApp : public rex::app::TitleApp {
     return rex::Ok();
   }
 
+  // Runs with the window open and before the title loads. Picks the game folder from
+  // --game_data_root (launchers pass it), then ORC_GAME_DIR, then the folder chosen last time,
+  // and otherwise asks the player.
+  rex::Result<void> OnInit() override {
+    auto& paths = GetTitleRuntime().GetTitlePaths();
+    const std::filesystem::path user_root = REX_PATHS().user_root.Get();
+    const std::filesystem::path remembered = user_root / "game_folder.txt";
+
+    std::filesystem::path folder = paths.game_root.Get();
+    const bool given = !folder.empty();
+    if (!given) {
+      folder = FolderFromEnvironment();
+    }
+    if (!folder.empty()) {
+      // A folder named explicitly is never silently swapped for another one.
+      if (const std::string problem = CheckFolder(folder); !problem.empty()) {
+        ShowError(problem);
+        return rex::Err(rex::ErrorCategory::kConfig, problem);
+      }
+    } else {
+      folder = ReadRememberedFolder(remembered);
+      if (folder.empty() || !CheckFolder(folder).empty()) {
+        folder = AskForGameFolder();
+        if (folder.empty()) {
+          RequestShutdown();
+          return rex::Ok();
+        }
+        RememberFolder(remembered, folder);
+      }
+    }
+    if (!given) {
+      if (auto set = paths.game_root.Set(rex::SettingLayer::kTitle, folder); !set) {
+        return set;
+      }
+    }
+
+    if (paths.game_vfs_overlay.Get().empty()) {
+      const std::filesystem::path overlay = user_root / "vfs_compat_overlay";
+      if (orc::PrepareCompatibilityOverlay(folder, overlay)) {
+        if (auto set = paths.game_vfs_overlay.Set(rex::SettingLayer::kTitle, overlay); !set) {
+          return set;
+        }
+      }
+    }
+    return rex::Ok();
+  }
+
   rex::Result<void> OnTitleLaunch(rex::kernel::TitleRuntime&) override {
     REXLOG_INFO("Raccoon Recompiled title loaded; starting guest title");
     return rex::Ok();
+  }
+
+ private:
+  // Returns an empty path when the player cancels.
+  std::filesystem::path AskForGameFolder() {
+    rex::ui::FileDialogConfig dialog;
+    dialog.mode = rex::ui::FileDialogConfig::Mode::kOpenFolder;
+    dialog.title = "Choose the folder with your extracted game files";
+    while (true) {
+      const auto chosen = GetUI().ShowFileDialog(dialog);
+      if (!chosen || chosen->empty()) {
+        return {};
+      }
+      const std::string problem = CheckFolder(chosen->front());
+      if (problem.empty()) {
+        return chosen->front();
+      }
+      ShowError(problem);
+      dialog.default_location = chosen->front();
+    }
   }
 };
 
