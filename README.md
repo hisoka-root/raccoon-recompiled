@@ -14,6 +14,29 @@ An unofficial, fan-made native PC static recompilation of the US Xbox 360 releas
 
 You are responsible for making sure that what you do with your copy is legal where you live.
 
+## Supported game version
+
+Only one copy of the game has been tested, and the build tools accept only that one:
+
+| | |
+|---|---|
+| Release | US Xbox 360 retail (the same disc data also lists Australia / New Zealand and Rest of Europe) |
+| Title ID | `4343081D` |
+| Media ID (last 8 digits) | `335F4A76` |
+| Executable version | `0.0.0.7` |
+| `default.xex` SHA-256 | `fe7fe92ebab218ec9c1734efadf201e6515d8a536595119dae19d195a56053bc` |
+| Extracted folder | 3,229 files, 4,782,249,824 bytes |
+
+The executable, the file count and the total size must all match, so a folder with added, missing or changed files is rejected. Title updates are not applied by this project and no updated executable has been tested. Other regions, other releases and the PC version of the game are not supported.
+
+To check your `default.xex` in PowerShell:
+
+```powershell
+Get-FileHash "D:\path\to\your\extracted\game\default.xex" -Algorithm SHA256
+```
+
+To check the whole folder, set `ORC_GAME_DIR` and run `python tools/validate_game_dir.py`.
+
 ## Legal
 
 - This project is not affiliated with, authorised, sponsored or endorsed by Capcom, Microsoft or Slant Six Games.
