@@ -7,6 +7,7 @@ import argparse
 import hashlib
 import os
 import re
+import subprocess
 import sys
 import zipfile
 from pathlib import Path
@@ -14,6 +15,9 @@ from pathlib import Path
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 BUILD_DIR = PROJECT_ROOT / "out" / "build" / "win-amd64" / "Release"
 OUTPUT_DIR = PROJECT_ROOT / "out" / "release"
+FFMPEG_DIR = PROJECT_ROOT / "third_party" / "rexglue-sdk" / "thirdparty" / "FFmpeg"
+# The commit THIRD_PARTY_NOTICES.md names. The LGPL requires offering exactly the source used.
+FFMPEG_COMMIT = "0604b464c7cb4ebc94940cf1f324a3b26b87717c"
 SDK_LICENSES = (
     PROJECT_ROOT / "third_party" / "rexglue-sdk" / "out" / "install" / "win-amd64" / "licenses"
 )
@@ -57,6 +61,7 @@ def collect_files(
          "recomplauncher.json"),
         (project_root / "README.md", "README.md"),
         (project_root / "LICENSE", "LICENSE"),
+        (project_root / "THIRD_PARTY_NOTICES.md", "THIRD_PARTY_NOTICES.md"),
     ]
     licenses = sorted(path for path in licenses_dir.rglob("*") if path.is_file())
     if not licenses:
@@ -80,6 +85,22 @@ def write_archive(files: list[tuple[Path, str]], archive: Path) -> str:
     checksum = archive.with_name(archive.name + ".sha256")
     checksum.write_text(f"{digest}  {archive.name}\n", encoding="utf-8", newline="\n")
     return digest
+
+
+def write_ffmpeg_source(archive: Path) -> None:
+    """Archives the FFmpeg source that was built, to be uploaded beside the program."""
+
+    def git(*args: str) -> str:
+        return subprocess.run(
+            ["git", "-C", str(FFMPEG_DIR), *args], check=True, capture_output=True, text=True
+        ).stdout.strip()
+
+    try:
+        if git("rev-parse", "HEAD") != FFMPEG_COMMIT or git("status", "--porcelain"):
+            raise PackageError("FFmpeg differs from the commit in THIRD_PARTY_NOTICES.md")
+        git("archive", "--format=zip", f"--output={archive}", FFMPEG_COMMIT)
+    except subprocess.CalledProcessError as error:
+        raise PackageError("could not archive the FFmpeg source") from error
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -107,10 +128,13 @@ def main(argv: list[str] | None = None) -> int:
     try:
         files = collect_files(BUILD_DIR, runtime_dir, SDK_LICENSES, PROJECT_ROOT)
         digest = write_archive(files, archive)
+        source = OUTPUT_DIR / f"ffmpeg-source-{FFMPEG_COMMIT[:8]}.zip"
+        write_ffmpeg_source(source)
     except (PackageError, OSError) as error:
         print(f"Packaging failed: {error}", file=sys.stderr)
         return 1
     print(f"{archive.relative_to(PROJECT_ROOT)}: {len(files)} files, sha256 {digest}")
+    print(f"{source.relative_to(PROJECT_ROOT)}: upload this with the release")
     return 0
 
 

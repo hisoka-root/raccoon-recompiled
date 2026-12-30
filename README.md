@@ -10,7 +10,7 @@ An unofficial, fan-made native PC static recompilation of the US Xbox 360 releas
 - Do not ask for game files or links to them in issues or discussions. Such posts will be removed.
 - Do not attach game files, or code generated from them, to issues or pull requests.
 - The project does not extract discs or disc images, and does not circumvent copy protection for you.
-- Code generated from your copy stays on your computer. Do not share it, or builds made from it.
+- Code generated from your copy stays on your computer. Do not share it, and do not attach it or your own builds to issues.
 
 You are responsible for making sure that what you do with your copy is legal where you live.
 
@@ -52,7 +52,9 @@ To check the whole folder, set `ORC_GAME_DIR` and run `python tools/validate_gam
 | Windows x64 | The campaign starts and is playable with a controller. A full playthrough, saving and loading have not been verified. |
 | Linux x64 | Not yet built or tested. The graphics fixes below that are Direct3D 12 only do not apply to it. |
 
-There are no downloadable builds. You build it yourself from your own game files.
+Check the [Releases](https://github.com/hisoka-root/raccoon-recompiled/releases) page for downloads. If none is listed, build it yourself from your own game files.
+
+A release is the program only. It contains code translated from the game's executable, and none of the game's art, audio, video or data files, so it still needs your own copy to run.
 
 ## Building on Windows
 
@@ -94,6 +96,8 @@ Say what you did, what happened, and your GPU and driver. Error codes, addresses
 ## License
 
 The original code in this repository is released under the [MIT License](LICENSE).
+
+Third-party components, including FFmpeg under the LGPL, are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 The files in [`patches/`](patches) modify the ReXGlue SDK, which derives in part from the [Xenia](https://xenia.jp) project. They remain under the SDK's license, reproduced in [`patches/LICENSE`](patches/LICENSE). The SDK and its dependencies keep their own licenses.
 

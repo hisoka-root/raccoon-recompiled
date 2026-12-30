@@ -40,7 +40,8 @@ class PackageReleaseTests(unittest.TestCase):
                 names = set(archive.namelist())
 
         expected = {*PROGRAM_FILES, *RUNTIME_FILES, "recomplauncher.json", "README.md",
-                    "LICENSE", "licenses/LICENSE"}
+                    "LICENSE", "THIRD_PARTY_NOTICES.md",
+                    "licenses/LICENSE"}
         self.assertEqual(names, expected)
 
     def test_reports_missing_program_files(self) -> None:
