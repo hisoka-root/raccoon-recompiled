@@ -1,0 +1,77 @@
+# Raccoon Recompiled
+
+An unofficial, fan-made native PC static recompilation of the US Xbox 360 release of *Resident Evil: Operation Raccoon City*, built on the [ReXGlue SDK](https://github.com/rexglue/rexglue-sdk) v0.15.0. The aims are preservation and, later, improvements such as higher frame rates.
+
+## You need your own legal copy of the game
+
+**This repository contains no game, and it will not run without one.** You must own a legitimate copy of the US Xbox 360 release and supply its files yourself, as an already-extracted game folder.
+
+- No game files, executables, art, audio, video, keys or title updates are included here, and none will be provided.
+- Do not ask for game files or links to them in issues or discussions. Such posts will be removed.
+- Do not attach game files, or code generated from them, to issues or pull requests.
+- The project does not extract discs or disc images, and does not circumvent copy protection for you.
+- Code generated from your copy stays on your computer. Do not share it, or builds made from it.
+
+You are responsible for making sure that what you do with your copy is legal where you live.
+
+## Legal
+
+- This project is not affiliated with, authorised, sponsored or endorsed by Capcom, Microsoft or Slant Six Games.
+- *Resident Evil*, *Operation Raccoon City* and related names are trademarks of Capcom Co., Ltd. Xbox and Xbox 360 are trademarks of Microsoft. All trademarks belong to their owners and are used here only to say which game this works with.
+- All rights to the game and its content remain with their owners. The license below grants no rights to them.
+- The software comes with no warranty. Use it at your own risk.
+- Rights holders with a concern can open an issue on this repository.
+
+## Status
+
+| Platform | State |
+|---|---|
+| Windows x64 | The campaign starts and is playable with a controller. A full playthrough, saving and loading have not been verified. |
+| Linux x64 | Not yet built or tested. The graphics fixes below that are Direct3D 12 only do not apply to it. |
+
+There are no downloadable builds. You build it yourself from your own game files.
+
+## Building on Windows
+
+You need:
+
+- your extracted US game folder
+- Git and Python 3.11 or newer
+- Visual Studio with the C++ workload, plus LLVM/Clang, CMake 3.25 or newer, Ninja and the Vulkan SDK
+- about 15 GB of free disk space
+
+Run these from a Visual Studio x64 developer PowerShell:
+
+```powershell
+git clone --recursive https://github.com/hisoka-root/raccoon-recompiled.git
+cd raccoon-recompiled
+python tools/setup_sdk.py
+$env:ORC_GAME_DIR = "D:\path\to\your\extracted\game"
+python tools/codegen.py
+cmake --preset win-amd64
+cmake --build --preset win-amd64-relwithdebinfo
+python tools/run_game.py --config RelWithDebInfo
+```
+
+`setup_sdk.py` applies the patches in [`patches/`](patches) to the pinned SDK and builds it. `codegen.py` checks your game folder against [`known_builds.toml`](known_builds.toml) and generates code from it into ignored folders.
+
+## Controls
+
+A controller is recommended. For keyboard and mouse, set `$env:REX_HID_MNK_MODE = "true"` before launching: WASD moves, Space confirms and Enter is Start.
+
+Press F4 in game to open the settings overlay.
+
+## Reporting problems
+
+Say what you did, what happened, and your GPU and driver. Error codes, addresses and hashes are fine to include. Screenshots of a graphics fault are fine. Do not include game files, generated code, shader or memory dumps.
+
+## License
+
+The original code in this repository is released under the [MIT License](LICENSE).
+
+The files in [`patches/`](patches) modify the ReXGlue SDK, which derives in part from the [Xenia](https://xenia.jp) project. They remain under the SDK's license, reproduced in [`patches/LICENSE`](patches/LICENSE). The SDK and its dependencies keep their own licenses.
+
+## Credits
+
+- [ReXGlue SDK](https://github.com/rexglue/rexglue-sdk) by Tom Clay
+- [Xenia](https://xenia.jp), by Ben Vanik and the Xenia project contributors
