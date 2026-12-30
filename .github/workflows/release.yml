@@ -74,12 +74,7 @@ jobs:
           python -I -c "import sys,zipfile;zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])" out/release/RaccoonRecompiled-v%VERSION%-Windows-x64.zip "%RUNNER_TEMP%\rr check" || exit /b 1
           set "KIT=%RUNNER_TEMP%\rr check\build-kit"
           "%KIT%\tools\xwin\xwin.exe" --accept-license --http-retry 3 --manifest-version 17 --crt-version 14.44.17.14 --sdk-version 10.0.26100 --cache-dir "%RUNNER_TEMP%\xwin-cache" splat --disable-symlinks --use-winsysroot-style --preserve-ms-arch-notation --output "%RUNNER_TEMP%\ms" || exit /b 1
-          set "INCLUDE="
-          set "LIB="
-          set "PATH=%KIT%\tools\llvm\bin;%KIT%\tools\ninja;%SystemRoot%\System32;%SystemRoot%"
-          set "ROOT=%RUNNER_TEMP:\=/%"
-          "%KIT%\tools\cmake\bin\cmake.exe" -S "%KIT%\source" -B "%RUNNER_TEMP%\check-build" -G Ninja -DCMAKE_BUILD_TYPE=Release "-DCMAKE_TOOLCHAIN_FILE=%ROOT%/rr check/build-kit/source/toolchain.cmake" "-DORC_TOOLS_DIR=%ROOT%/rr check/build-kit/tools" "-DORC_MS_ROOT=%ROOT%/ms" "-DCMAKE_PREFIX_PATH=%ROOT%/rr check/build-kit/sdk" || exit /b 1
-          "%KIT%\tools\cmake\bin\cmake.exe" --build "%RUNNER_TEMP%\check-build" --target excrypt || exit /b 1
+          python tools/check_release.py "%KIT%" "%RUNNER_TEMP%\ms" || exit /b 1
       - name: Create the draft release
         shell: pwsh
         env:
