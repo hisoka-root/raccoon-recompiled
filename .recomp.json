@@ -1,0 +1,39 @@
+{
+  "$schema": "https://recomp.fyi/schema/v1.json",
+  "game": "Resident Evil: Operation Raccoon City",
+  "system": "Xbox 360",
+  "type": "recomp",
+  "project": "Raccoon Recompiled",
+  "status": "in-progress",
+  "targets": [
+    "Windows"
+  ],
+  "toolchain": "Rexglue",
+  "approach": "Static recompilation of the Xbox 360 release on the ReXGlue SDK, with small SDK patches.",
+  "original": {
+    "region": "US",
+    "files": [
+      {
+        "name": "default.xex",
+        "sha1": "0a2b89d7d058e780a30777645b2a732dbc1a49bc",
+        "size": 8024064
+      }
+    ]
+  },
+  "maintainers": [
+    {
+      "name": "hisoka",
+      "link": "https://github.com/hisoka-root"
+    }
+  ],
+  "notes": "Unofficial fan project. No game content is included; you need your own legal copy. The campaign is playable on Windows with a controller. A full playthrough and saving are not yet verified. Linux is untested.",
+  "help": [
+    "Testing a full campaign playthrough and saves",
+    "Building and testing on Linux"
+  ],
+  "tags": [
+    "shooter",
+    "rexglue",
+    "native"
+  ]
+}
