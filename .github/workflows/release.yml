@@ -26,6 +26,9 @@ jobs:
       - uses: actions/checkout@v4
         with:
           submodules: recursive
+      # The SDK reads its version from git tags, which the checkout leaves out.
+      - name: Fetch the SDK's version tag
+        run: git -C third_party/rexglue-sdk fetch --depth=1 origin tag v0.15.0
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
