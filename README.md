@@ -2,6 +2,8 @@
 
 An unofficial, fan-made native PC static recompilation of the US Xbox 360 release of *Resident Evil: Operation Raccoon City*, built on the [ReXGlue SDK](https://github.com/rexglue/rexglue-sdk) v0.15.0. The aims are preservation and, later, improvements such as higher frame rates.
 
+**60 fps (experimental):** off by default. Turn it on in RecompLauncher's settings, or start `raccoon_recompiled.exe --gpu.vblank_rate=120`. A short play test ran well; the full campaign has not been checked at 60 fps.
+
 ## You need your own legal copy of the game
 
 **This repository contains no game, and it will not run without one.** You must own a legitimate copy of the US Xbox 360 release and supply its files yourself, as an already-extracted game folder.

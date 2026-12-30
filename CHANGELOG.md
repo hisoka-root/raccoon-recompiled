@@ -2,6 +2,7 @@
 
 ## 0.1.1
 
+- Experimental 60 fps, off by default. A short play test ran well; the full campaign has not been checked at 60 fps.
 - RecompLauncher's settings screen now offers internal resolution, texture filtering, anti-aliasing, fullscreen, and keyboard and mouse. Every setting starts as the game shipped in 0.1.0.
 
 ## 0.1.0

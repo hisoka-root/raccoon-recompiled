@@ -40,6 +40,17 @@
   "saves": ["{data}/B13EBABEBABEBABE"],
   "settings": [
     {
+      "id": "frame_rate",
+      "label": "Frame Rate",
+      "help": "60 is experimental. Choose 30 if anything moves or sounds wrong.",
+      "group": "Graphics",
+      "in": "args",
+      "choices": [
+        { "label": "30 (original)", "args": [] },
+        { "label": "60 (experimental)", "args": ["--gpu.vblank_rate=120"] }
+      ]
+    },
+    {
       "id": "resolution",
       "label": "Internal Resolution",
       "help": "Sharper picture, at the cost of more work for your graphics card.",
