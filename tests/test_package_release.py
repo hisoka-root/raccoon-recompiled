@@ -64,6 +64,17 @@ class PackageReleaseTests(unittest.TestCase):
         self.assertIn("build-kit/source/CMakeLists.txt", names)
         self.assertFalse([name for name in names if "generated" in name or name.endswith(".xex")])
 
+    def test_archive_files_are_never_dated_in_the_future(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            work = Path(temporary_directory)
+            write_archive(collect_files(**_inputs(work)), work / "release.zip")
+            with zipfile.ZipFile(work / "release.zip") as archive:
+                dates = {entry.date_time for entry in archive.infolist()}
+                program = archive.read(PROGRAM)
+
+        self.assertEqual(dates, {(2000, 1, 1, 0, 0, 0)})
+        self.assertEqual(program, b"fixture")
+
     def test_reports_missing_files(self) -> None:
         with tempfile.TemporaryDirectory() as temporary_directory:
             inputs = _inputs(Path(temporary_directory))

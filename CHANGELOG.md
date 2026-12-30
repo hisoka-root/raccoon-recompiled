@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.2
+
+- Fixed setup failing with "Compiling failed" for players west of UTC, including the Americas, during the hours just after a release was published.
+
 ## 0.1.1
 
 - Experimental 60 fps, off by default. A short play test ran well; the full campaign has not been checked at 60 fps.

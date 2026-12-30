@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import re
+import shutil
 import subprocess
 import sys
 import zipfile
@@ -61,6 +62,10 @@ def _tree(folder: Path, prefix: str, keep=lambda path: True) -> list[tuple[Path,
     if not files:
         raise PackageError(f"nothing to package from {folder}")
     return files
+
+# Zip files hold no time zone. A file stamped on a UTC build machine can look hours in the future on a
+# player's PC, and the build on that PC then never settles. A fixed date in the past avoids that.
+ARCHIVE_TIME = (2000, 1, 1, 0, 0, 0)
 
 
 def is_release_sdk_file(path: Path) -> bool:
@@ -126,7 +131,11 @@ def write_archive(files: list[tuple[Path, str]], archive: Path) -> str:
     archive.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as output:
         for source, name in files:
-            output.write(source, name)
+            info = zipfile.ZipInfo.from_file(source, name)
+            info.date_time = ARCHIVE_TIME
+            info.compress_type = zipfile.ZIP_DEFLATED
+            with source.open("rb") as reading, output.open(info, "w") as writing:
+                shutil.copyfileobj(reading, writing)
     digest = hashlib.sha256(archive.read_bytes()).hexdigest()
     checksum = archive.with_name(archive.name + ".sha256")
     checksum.write_text(f"{digest}  {archive.name}\n", encoding="utf-8", newline="\n")
