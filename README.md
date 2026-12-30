@@ -58,7 +58,7 @@ Check the [Releases](https://github.com/hisoka-root/raccoon-recompiled/releases)
 
 A release holds **no game files and no code translated from them**. It holds a setup program, the SDK and a compiler, and it builds the game on your PC from your own copy. Expect a few minutes and about 4 GB of free space.
 
-- **With [RecompLauncher](https://recomplauncher.com):** pick your game folder, accept Microsoft's license terms for the download, and let it set up.
+- **With [RecompLauncher](https://recomplauncher.com):** pick your game folder, accept Microsoft's license terms for the download, and let it set up. Its settings screen offers internal resolution, texture filtering, anti-aliasing, fullscreen, and keyboard and mouse.
 - **By hand:** unzip into a folder you can write to (not Program Files) and start `raccoon_recompiled.exe`. It asks for your game folder, then asks you to accept the license terms.
 
 Setup downloads about 600 MB of Microsoft's C++ and Windows libraries, under [Microsoft's license terms](https://visualstudio.microsoft.com/license-terms/). Nothing else is downloaded, and Visual Studio is not needed. The game is built into `built\`, saves and settings go to `user\` (or where RecompLauncher says), and a failed setup leaves its details in `setup.log`. That log can quote code translated from the game, so do not post it publicly. Do not share the `built` folder.

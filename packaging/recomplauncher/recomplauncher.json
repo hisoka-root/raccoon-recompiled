@@ -38,6 +38,64 @@
     ]
   },
   "saves": ["{data}/B13EBABEBABEBABE"],
+  "settings": [
+    {
+      "id": "resolution",
+      "label": "Internal Resolution",
+      "help": "Sharper picture, at the cost of more work for your graphics card.",
+      "group": "Graphics",
+      "in": "args",
+      "choices": [
+        { "label": "Original", "args": [] },
+        { "label": "2x", "args": ["--gpu.resolution_scale_x=2", "--gpu.resolution_scale_y=2"] },
+        { "label": "3x", "args": ["--gpu.resolution_scale_x=3", "--gpu.resolution_scale_y=3"] }
+      ]
+    },
+    {
+      "id": "anisotropic",
+      "label": "Texture Filtering",
+      "help": "Keeps floors and walls sharp when seen at an angle.",
+      "group": "Graphics",
+      "in": "args",
+      "choices": [
+        { "label": "Standard (4x)", "args": [] },
+        { "label": "8x", "args": ["--gpu.anisotropic_override=4"] },
+        { "label": "16x", "args": ["--gpu.anisotropic_override=5"] }
+      ]
+    },
+    {
+      "id": "antialiasing",
+      "label": "Anti-Aliasing",
+      "help": "FXAA smooths jagged edges and softens the picture a little.",
+      "group": "Graphics",
+      "in": "args",
+      "choices": [
+        { "label": "Off", "args": [] },
+        { "label": "FXAA", "args": ["--gpu.xenos.swap_post_effect=fxaa"] }
+      ]
+    },
+    {
+      "id": "fullscreen",
+      "label": "Fullscreen",
+      "group": "Display",
+      "in": "args",
+      "choices": [
+        { "label": "On", "args": [] },
+        { "label": "Off", "args": ["--ui.fullscreen=false"] }
+      ]
+    },
+    {
+      "id": "keyboard_mouse",
+      "label": "Keyboard and Mouse",
+      "help": "Lets the keyboard and mouse act as a controller.",
+      "group": "Controls",
+      "in": "args",
+      "choices": [
+        { "label": "Off", "args": [] },
+        { "label": "On", "args": ["--hid.mnk_mode=true"] }
+      ]
+    }
+  ],
   "system": {
     "windows": { "version": "10" }
   }

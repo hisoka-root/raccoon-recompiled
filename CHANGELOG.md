@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.1
+
+- RecompLauncher's settings screen now offers internal resolution, texture filtering, anti-aliasing, fullscreen, and keyboard and mouse. Every setting starts as the game shipped in 0.1.0.
+
 ## 0.1.0
 
 First release. Windows x64 only. The download holds no game code: setup builds the game on your PC from your own copy.

@@ -91,6 +91,10 @@ class PackageReleaseTests(unittest.TestCase):
         self.assertEqual(manifest["format"], 1)
         self.assertEqual(manifest["start"]["program"][0], PROGRAM)
         self.assertEqual(manifest["prepare"]["program"][0], PROGRAM)
+        for setting in manifest["settings"]:
+            # The first choice adds nothing, so the game plays as shipped until changed.
+            self.assertEqual(setting["in"], "args")
+            self.assertEqual(setting["choices"][0]["args"], [])
         option = manifest["prepare"]["options"][0]
         self.assertTrue(option["required"] and option["license"]["url"].startswith("https://"))
 
