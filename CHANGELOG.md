@@ -1,0 +1,27 @@
+# Changelog
+
+## 0.1.0
+
+First release. Windows x64 only.
+
+**You need your own legal copy of the US Xbox 360 release**, as an extracted game folder. No game files are included. See the [supported game version](https://github.com/hisoka-root/raccoon-recompiled#supported-game-version).
+
+### What works
+- The campaign starts and plays with a controller, or with keyboard and mouse if enabled.
+- Asks for your game folder on first run, checks the version and remembers it.
+- Works with [RecompLauncher](https://recomplauncher.com) through the included `recomplauncher.json`.
+
+### Fixed during development
+- Campaign crashes from the game's cooperative threads.
+- Models disappearing at a distance, and moving blocks on screen.
+- Overly strong glare around lights.
+
+### Not yet verified
+- A full playthrough, and saving and loading.
+- Installing and updating through RecompLauncher itself.
+- A PC without developer tools installed.
+
+### Known limits
+- Linux is not supported in this release.
+- Runs at the game's original frame rate.
+- Online play is not supported.

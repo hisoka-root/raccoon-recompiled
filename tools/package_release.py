@@ -60,6 +60,7 @@ def collect_files(
         (project_root / "packaging" / "recomplauncher" / "recomplauncher.json",
          "recomplauncher.json"),
         (project_root / "README.md", "README.md"),
+        (project_root / "CHANGELOG.md", "CHANGELOG.md"),
         (project_root / "LICENSE", "LICENSE"),
         (project_root / "THIRD_PARTY_NOTICES.md", "THIRD_PARTY_NOTICES.md"),
     ]

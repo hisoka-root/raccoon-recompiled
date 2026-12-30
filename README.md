@@ -83,6 +83,14 @@ Start `out\build\win-amd64\RelWithDebInfo\raccoon_recompiled.exe`. The first tim
 
 `setup_sdk.py` applies the patches in [`patches/`](patches) to the pinned SDK and builds it. `codegen.py` checks your game folder against [`known_builds.toml`](known_builds.toml) and generates code from it into ignored folders.
 
+## Making a release package
+
+With `ORC_GAME_DIR` set, this runs every build step and packages the result into `out\release`:
+
+```powershell
+tools\build_release.cmd 0.1.0
+```
+
 ## Controls
 
 A controller is recommended. For keyboard and mouse, set `$env:REX_HID_MNK_MODE = "true"` before launching: WASD moves, Space confirms and Enter is Start.

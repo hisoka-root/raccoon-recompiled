@@ -39,7 +39,7 @@ class PackageReleaseTests(unittest.TestCase):
             with zipfile.ZipFile(work / "release.zip") as archive:
                 names = set(archive.namelist())
 
-        expected = {*PROGRAM_FILES, *RUNTIME_FILES, "recomplauncher.json", "README.md",
+        expected = {*PROGRAM_FILES, *RUNTIME_FILES, "recomplauncher.json", "README.md", "CHANGELOG.md",
                     "LICENSE", "THIRD_PARTY_NOTICES.md",
                     "licenses/LICENSE"}
         self.assertEqual(names, expected)

@@ -9,6 +9,13 @@
     "Windows"
   ],
   "toolchain": "Rexglue",
+  "launchers": [
+    { "path": "recomplauncher.json", "in": "release", "format": "recomplauncher" }
+  ],
+  "links": [
+    { "label": "Releases", "url": "https://github.com/hisoka-root/raccoon-recompiled/releases" },
+    { "label": "Changelog", "url": "https://github.com/hisoka-root/raccoon-recompiled/blob/master/CHANGELOG.md" }
+  ],
   "approach": "Static recompilation of the Xbox 360 release on the ReXGlue SDK, with small SDK patches.",
   "original": {
     "region": "US",
