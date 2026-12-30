@@ -1,0 +1,31 @@
+# Fix: include the guest caller LR when NtCreateFile fails.
+# Evidence: M2 has missing module and shader-group opens on the crashing thread;
+# only module loads currently record their guest caller address.
+# Why: distinguish the failed resource callsite from the later null-read path
+# without changing file status, mount behavior or game data.
+# Upstream: candidate; useful generic kernel file diagnostics, needs upstream review.
+
+diff --git a/src/kernel/xboxkrnl/xboxkrnl_io.cpp b/src/kernel/xboxkrnl/xboxkrnl_io.cpp
+--- a/src/kernel/xboxkrnl/xboxkrnl_io.cpp
++++ b/src/kernel/xboxkrnl/xboxkrnl_io.cpp
+@@ -40,6 +40,7 @@
+ #include <rex/kernel/object/symbolic_link_object.h>
+ #include <rex/kernel/object/file_object.h>
+ #include <rex/kernel/object/kernel_thread.h>
++#include <rex/kernel/thread_state.h>
+ #include <rex/kernel/types/status.h>
+ #include "kernel/argument_check.h"
+ #include "kernel/object_lookup.h"
+@@ -244,7 +245,8 @@
+   *handle_out = handle;
+   if (XFAILED(result)) {
+-    REXKRNL_WARN(
+-        "NtCreateFile failed "
+-        "path='{}' -> {:#x}",
+-        target_path, result);
++    const ThreadState* state = ThreadState::Get();
++    const PPCContext* context = state ? state->GetContext() : nullptr;
++    REXKRNL_WARN("NtCreateFile failed path='{}' -> {:#x} guest_thread={:08X} caller_lr={:08X}",
++                 target_path, result, state ? state->GetThreadID() : u32{0xFFFFFFFF},
++                 context ? static_cast<u32>(context->lr) : u32{0});
+   } else {

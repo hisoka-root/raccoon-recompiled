@@ -1,0 +1,82 @@
+{
+  "version": 6,
+  "cmakeMinimumRequired": {
+    "major": 3,
+    "minor": 25,
+    "patch": 0
+  },
+  "configurePresets": [
+    {
+      "name": "win-amd64",
+      "displayName": "Windows AMD64",
+      "description": "Ninja Multi-Config build with the pinned ReXGlue source SDK",
+      "generator": "Ninja Multi-Config",
+      "binaryDir": "${sourceDir}/out/build/${presetName}",
+      "cacheVariables": {
+        "CMAKE_C_COMPILER": "clang",
+        "CMAKE_CXX_COMPILER": "clang++",
+        "CMAKE_C_FLAGS": "-march=x86-64-v2",
+        "CMAKE_CXX_FLAGS": "-march=x86-64-v2",
+        "CMAKE_CXX_STANDARD": "23",
+        "CMAKE_CXX_STANDARD_REQUIRED": "ON",
+        "CMAKE_CONFIGURATION_TYPES": "Debug;Release;RelWithDebInfo",
+        "CMAKE_CROSS_CONFIGS": "all",
+        "CMAKE_DEFAULT_BUILD_TYPE": "Debug",
+        "CMAKE_DEFAULT_CONFIGS": "all",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
+        "CMAKE_INSTALL_PREFIX": "${sourceDir}/out/install/${presetName}",
+        "ORC_BUILD_RECOMPILED_TITLE": "ON",
+        "REXSDK_DIR": "${sourceDir}/third_party/rexglue-sdk"
+      },
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Windows"
+      }
+    },
+    {
+      "name": "linux-amd64",
+      "displayName": "Linux AMD64",
+      "description": "Ninja Multi-Config build with the pinned ReXGlue source SDK",
+      "generator": "Ninja Multi-Config",
+      "binaryDir": "${sourceDir}/out/build/${presetName}",
+      "cacheVariables": {
+        "CMAKE_C_COMPILER": "clang-20",
+        "CMAKE_CXX_COMPILER": "clang++-20",
+        "CMAKE_C_FLAGS": "-march=x86-64-v2",
+        "CMAKE_CXX_FLAGS": "-march=x86-64-v2",
+        "CMAKE_CXX_STANDARD": "23",
+        "CMAKE_CXX_STANDARD_REQUIRED": "ON",
+        "CMAKE_CONFIGURATION_TYPES": "Debug;Release;RelWithDebInfo",
+        "CMAKE_CROSS_CONFIGS": "all",
+        "CMAKE_DEFAULT_BUILD_TYPE": "Debug",
+        "CMAKE_DEFAULT_CONFIGS": "all",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
+        "CMAKE_INSTALL_PREFIX": "${sourceDir}/out/install/${presetName}",
+        "ORC_BUILD_RECOMPILED_TITLE": "ON",
+        "REXSDK_DIR": "${sourceDir}/third_party/rexglue-sdk"
+      },
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Linux"
+      }
+    }
+  ],
+  "buildPresets": [
+    { "name": "win-amd64-debug", "configurePreset": "win-amd64", "configuration": "Debug" },
+    { "name": "win-amd64-release", "configurePreset": "win-amd64", "configuration": "Release" },
+    { "name": "win-amd64-relwithdebinfo", "configurePreset": "win-amd64", "configuration": "RelWithDebInfo" },
+    { "name": "linux-amd64-debug", "configurePreset": "linux-amd64", "configuration": "Debug" },
+    { "name": "linux-amd64-release", "configurePreset": "linux-amd64", "configuration": "Release" },
+    { "name": "linux-amd64-relwithdebinfo", "configurePreset": "linux-amd64", "configuration": "RelWithDebInfo" }
+  ],
+  "testPresets": [
+    { "name": "win-amd64-debug", "configurePreset": "win-amd64", "configuration": "Debug" },
+    { "name": "win-amd64-release", "configurePreset": "win-amd64", "configuration": "Release" },
+    { "name": "win-amd64-relwithdebinfo", "configurePreset": "win-amd64", "configuration": "RelWithDebInfo" },
+    { "name": "linux-amd64-debug", "configurePreset": "linux-amd64", "configuration": "Debug" },
+    { "name": "linux-amd64-release", "configurePreset": "linux-amd64", "configuration": "Release" },
+    { "name": "linux-amd64-relwithdebinfo", "configurePreset": "linux-amd64", "configuration": "RelWithDebInfo" }
+  ]
+}

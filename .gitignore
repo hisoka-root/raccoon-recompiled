@@ -1,0 +1,27 @@
+# User-supplied game data and generated outputs
+/game/
+/build/
+/out/
+/generated/
+/cache/
+*.iso
+*.xex
+/game.xml
+/raccoon_recompiled_manifest.toml
+
+# Local-only project instructions and handoff notes
+/docs/
+/.claude/
+/AGENTS.md
+/CLAUDE.md
+
+# Local CMake state
+CMakeUserPresets.json
+CMakeCache.txt
+CMakeFiles/
+Testing/
+
+# Python tooling caches
+__pycache__/
+*.py[cod]
+.pytest_cache/

@@ -1,0 +1,52 @@
+# Fix: register metadata-confirmed extended VMX PDATA runs as millicode.
+# Evidence: exact 129-instruction save/restore entries contain 64 two-word slots;
+# paired decoder validation is in 0002-vmx128-pdata-decoder.patch.
+# Why: preserve save/restore call targets when the SDK scanner misses the run.
+# Upstream: candidate; Windows synthetic and title codegen tests required.
+
+diff --git a/src/codegen/phase_register.cpp b/src/codegen/phase_register.cpp
+--- a/src/codegen/phase_register.cpp
++++ b/src/codegen/phase_register.cpp
+@@ -759,12 +759,40 @@
+         fn.type == rex::ppc::RuntimeFunctionType::kRestoreMillicode) {
+       const auto* helper = graph.GetFunction(begin_addr);
+       const bool restore = fn.type == rex::ppc::RuntimeFunctionType::kRestoreMillicode;
+-      if (!helper || !helper->GetMillicode() ||
+-          IsSaveType(helper->GetMillicode()->type) == restore) {
++      const u32 extended_vmx_run_length =
++          kVMXExtendedCount * GetEntryWordCount(MillicodeType::kVMXSave) +
++          static_cast<u32>(GetTailWords(MillicodeType::kVMXSave).size());
++      if (helper && helper->GetMillicode() &&
++          IsSaveType(helper->GetMillicode()->type) != restore) {
++        continue;
++      }
++      if (helper || fn.length != extended_vmx_run_length) {
+         return Err(ErrorCategory::kValidation,
+                    std::format("pdata entry 0x{:08X} is a {} millicode helper but no such helper "
+                                "run has an entry there",
+                                begin_addr, restore ? "restore" : "save"));
++      }
++      const MillicodeType type = restore ? MillicodeType::kVMXRestore : MillicodeType::kVMXSave;
++      const MillicodeRun run{type, begin_addr, kVMXExtendedFirst, kVMXExtendedCount,
++                             GetEntryWordCount(type) * kWordBytes};
++      const auto position = std::lower_bound(
++          state.millicode_runs.begin(), state.millicode_runs.end(), run.head,
++          [](const MillicodeRun& other, u32 head) { return other.head < head; });
++      const bool copy = std::any_of(state.millicode_runs.begin(), position, [&](const auto& other) {
++        return IsSameRunClass(other, run.type, run.first);
++      });
++      state.millicode_runs.insert(position, run);
++
++      const u32 tail_bytes = static_cast<u32>(GetTailWords(run.type).size()) * kWordBytes;
++      for (u32 entry_index = 0; entry_index < run.count; ++entry_index) {
++        const u32 addr = run.head + entry_index * run.stride;
++        const u32 reg = run.first + entry_index;
++        graph.AddFunction(addr, (run.count - entry_index) * run.stride + tail_bytes,
++                          FunctionAuthority::kHelper, true);
++        graph.SetFunctionName(
++            addr, copy ? std::format("{}{}_{:08X}", GetMillicodePrefix(run.type), reg, addr)
++                       : std::format("{}{}", GetMillicodePrefix(run.type), reg));
++        graph.SetFunctionMillicode(addr, MillicodeEntry{run.type, reg});
+       }
+       continue;
+     }

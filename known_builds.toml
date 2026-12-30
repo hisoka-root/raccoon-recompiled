@@ -1,0 +1,5 @@
+# Reference-build metadata only; no local paths or file names.
+[[build]]
+default_xex_sha256 = "fe7fe92ebab218ec9c1734efadf201e6515d8a536595119dae19d195a56053bc"
+file_count = 3229
+total_size_bytes = 4782249824

@@ -1,0 +1,214 @@
+# Fix: mount XAM content archive files from the title VFS.
+# Evidence: public Xenia issue #1247 documents XamContentOpenFile mounting a
+# PIRS/STFS archive found under game: or update: at a caller-supplied root.
+# Re-implemented for ReXGlue v0.15.0's IFileSystem and ContentPackage APIs;
+# source archives are staged in user cache and removed when that root closes.
+# Why: the current SDK handler always returns FILE_NOT_FOUND, blocking titles
+# that open nested content archives. This patch does not change generated code.
+# Upstream: candidate; behavior independently adapted to v0.15.0.
+
+diff --git a/src/xam/content_manager.h b/src/xam/content_manager.h
+--- a/src/xam/content_manager.h
++++ b/src/xam/content_manager.h
+@@ -62,7 +62,8 @@
+  public:
+   ContentPackage(filesystem::IFileSystem& file_system, u32 device_index,
+                  const std::string_view root_name, const kernel::XCONTENT_AGGREGATE_DATA& data,
+-                 const std::filesystem::path& package_path);
++                 const std::filesystem::path& package_path,
++                 bool remove_package_on_close = false);
+   ~ContentPackage();
+ 
+   void LoadPackageLicenseMask(const std::filesystem::path& header_path);
+@@ -78,6 +79,7 @@
+   std::string root_name_;
+   std::string device_path_;
+   std::filesystem::path package_path_;
++  bool remove_package_on_close_ = false;
+   kernel::XCONTENT_AGGREGATE_DATA content_data_;
+   u32 license_ = 0;
+ };
+@@ -99,6 +101,7 @@
+                                            const kernel::XCONTENT_AGGREGATE_DATA& data) override;
+   [[nodiscard]] Result<u32> OpenContent(std::string_view root_name, u64 xuid,
+                                         const kernel::XCONTENT_AGGREGATE_DATA& data) override;
++  [[nodiscard]] Result<u32> OpenContentFile(std::string_view root_name, std::string_view path);
+   [[nodiscard]] Result<void> CloseContent(std::string_view root_name) override;
+   [[nodiscard]] Result<std::vector<u8>> GetContentThumbnail(
+       u64 xuid, const kernel::XCONTENT_AGGREGATE_DATA& data) override;
+diff --git a/src/xam/content_manager.cpp b/src/xam/content_manager.cpp
+--- a/src/xam/content_manager.cpp
++++ b/src/xam/content_manager.cpp
+@@ -49,8 +49,10 @@
+ ContentPackage::ContentPackage(filesystem::IFileSystem& file_system, u32 device_index,
+                                const std::string_view root_name,
+                                const kernel::XCONTENT_AGGREGATE_DATA& data,
+-                               const std::filesystem::path& package_path)
+-    : file_system_(file_system), root_name_(root_name), package_path_(package_path), license_(0) {
++                               const std::filesystem::path& package_path,
++                               bool remove_package_on_close)
++    : file_system_(file_system), root_name_(root_name), package_path_(package_path),
++      remove_package_on_close_(remove_package_on_close), license_(0) {
+   device_path_ = std::format("\\Device\\Content\\{0}\\", device_index);
+   content_data_ = data;
+ 
+@@ -82,6 +84,14 @@
+       REXSYS_DEBUG("{}", unmounted.error().message);
+     }
+   });
++  if (remove_package_on_close_) {
++    std::error_code ec;
++    std::filesystem::remove(package_path_, ec);
++    if (ec) {
++      REXSYS_WARN("staged content package '{}' is not removed, {}",
++                  rex::string::PathToUTF8(package_path_), ec.message());
++    }
++  }
+ }
+ 
+ void ContentPackage::LoadPackageLicenseMask(const std::filesystem::path& header_path) {
+@@ -398,6 +408,108 @@
+   return license;
+ }
+ 
++Result<u32> ContentManager::OpenContentFile(const std::string_view root_name,
++                                            const std::string_view path) {
++  std::string normalized_root(root_name);
++  if (!normalized_root.empty() && normalized_root.back() == ':') {
++    normalized_root.pop_back();
++  }
++  if (normalized_root.empty() || path.empty() || root_path_.empty()) {
++    return Err<u32>(kernel::XResultError(kernel::X_ERROR_INVALID_PARAMETER));
++  }
++
++  std::unique_lock lock(mutex_);
++  if (open_packages_.count(string::StringKeyIgnoreCase(normalized_root)) ||
++      title_.file_system.FindLink(normalized_root + ':')) {
++    return Err<u32>(kernel::XResultError(kernel::X_ERROR_ALREADY_EXISTS));
++  }
++
++  filesystem::OpenOptions options{.disposition = filesystem::Disposition::kOpen,
++                                  .access = filesystem::Access::kReadAccess,
++                                  .require_file = true};
++  auto source = title_.file_system.Open(path, options);
++  if (!source || HasFlags(source->file->GetInfo().attributes,
++                          filesystem::FileAttributes::kDirectory)) {
++    return Err<u32>(kernel::XResultError(kernel::X_ERROR_FILE_NOT_FOUND));
++  }
++
++  const u32 device_index = static_cast<u32>(++device_count_);
++  const std::filesystem::path staged_dir = root_path_ / "cache" / "content_open_file";
++  std::error_code ec;
++  std::filesystem::create_directories(staged_dir, ec);
++  if (ec) {
++    return Err<u32>(kernel::XResultError(kernel::X_ERROR_ACCESS_DENIED));
++  }
++  const std::filesystem::path staged_path =
++      staged_dir / std::format("{:08X}.stfs", device_index);
++  auto remove_staged = [&staged_path] {
++    std::error_code remove_error;
++    std::filesystem::remove(staged_path, remove_error);
++  };
++
++  std::ofstream output(staged_path, std::ios::binary | std::ios::trunc);
++  if (!output) {
++    remove_staged();
++    return Err<u32>(kernel::XResultError(kernel::X_ERROR_ACCESS_DENIED));
++  }
++  const u64 source_size = source->file->GetInfo().size;
++  std::array<u8, 64 * 1024> buffer{};
++  u64 offset = 0;
++  while (offset < source_size) {
++    const size_t requested = static_cast<size_t>(
++        std::min<u64>(buffer.size(), source_size - offset));
++    auto read = source->file->Read(std::span<u8>(buffer.data(), requested), offset);
++    if (!read || *read == 0 || *read > requested) {
++      output.close();
++      remove_staged();
++      return Err<u32>(kernel::XResultError(kernel::X_ERROR_FILE_NOT_FOUND));
++    }
++    output.write(reinterpret_cast<const char*>(buffer.data()),
++                 static_cast<std::streamsize>(*read));
++    if (!output) {
++      output.close();
++      remove_staged();
++      return Err<u32>(kernel::XResultError(kernel::X_ERROR_ACCESS_DENIED));
++    }
++    offset += *read;
++  }
++  output.close();
++  if (!output) {
++    remove_staged();
++    return Err<u32>(kernel::XResultError(kernel::X_ERROR_ACCESS_DENIED));
++  }
++
++  auto package_info = InspectPackage(staged_path);
++  if (!package_info) {
++    remove_staged();
++    return Err<u32>(kernel::XResultError(kernel::X_ERROR_FILE_NOT_FOUND));
++  }
++  kernel::XCONTENT_AGGREGATE_DATA data{};
++  data.content_type = package_info->content_type;
++  data.title_id = package_info->title_id;
++  data.SetFileName(staged_path.filename().string());
++  if (!package_info->display_names.empty()) {
++    data.SetDisplayName(package_info->display_names.begin()->second);
++  }
++
++  auto package = std::make_unique<ContentPackage>(title_.file_system, device_index,
++                                                 normalized_root, data, staged_path, true);
++  const std::string device_path = std::format("\\Device\\Content\\{0}\\", device_index);
++  const auto mounts = title_.file_system.GetMounts();
++  const bool mounted = std::ranges::any_of(mounts, [&device_path](const auto& mount) {
++    return mount.path == device_path;
++  });
++  const auto link = title_.file_system.FindLink(normalized_root + ':');
++  if (!mounted || !link || *link != device_path) {
++    return Err<u32>(kernel::XResultError(kernel::X_ERROR_FILE_NOT_FOUND));
++  }
++
++  const u32 license = package_info->license_mask;
++  open_packages_.emplace(string::StringKeyIgnoreCase::Create(normalized_root),
++                         std::move(package));
++  return license;
++}
++
+ Result<void> ContentManager::CloseContent(const std::string_view root_name) {
+   std::string open_root_name;
+   {
+diff --git a/src/xam/xam_content.cpp b/src/xam/xam_content.cpp
+--- a/src/xam/xam_content.cpp
++++ b/src/xam/xam_content.cpp
+@@ -293,12 +293,26 @@
+ }
+ 
+ u32 XamContentOpenFile_entry([[maybe_unused]] u32 user_index,
+-                             [[maybe_unused]] MappedString root_name,
+-                             [[maybe_unused]] MappedString path, [[maybe_unused]] u32 flags,
+-                             [[maybe_unused]] MappedU32 disposition_ptr,
+-                             [[maybe_unused]] MappedU32 license_mask_ptr,
+-                             [[maybe_unused]] MappedVoid overlapped_ptr) {
+-  return kernel::X_ERROR_FILE_NOT_FOUND;
++                             MappedString root_name, MappedString path,
++                             [[maybe_unused]] u32 flags, MappedU32 disposition_ptr,
++                             MappedU32 license_mask_ptr, MappedVoid overlapped_ptr) {
++  auto opened = CurrentXAM().GetContentManager().OpenContentFile(root_name.GetValue(),
++                                                                 path.GetValue());
++  const u32 result = kernel::ToXResult(opened);
++  if (opened) {
++    if (disposition_ptr) {
++      *disposition_ptr = 2;
++    }
++    if (license_mask_ptr) {
++      *license_mask_ptr = *opened;
++    }
++  }
++  if (overlapped_ptr) {
++    CurrentTitle().overlapped_dispatcher.Complete(overlapped_ptr.GetGuestAddress(),
++                                                  {.result = result});
++    return kernel::X_ERROR_IO_PENDING;
++  }
++  return result;
+ }
+ 
+ u32 XamContentFlush_entry([[maybe_unused]] MappedString root_name, MappedVoid overlapped_ptr) {

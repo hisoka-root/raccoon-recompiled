@@ -1,0 +1,235 @@
+# Count guest occlusion queries with host queries across submissions (D3D12).
+# Why: this title sizes light glare from the sample count. Host queries were switched off for
+# the session when a submission ended mid-query or the end report used another address, and
+# every light then got query_occlusion_fake_sample_count (1000): heavy glare.
+# Upstream: candidate, once Vulkan is handled the same way.
+
+diff --git a/src/gpu/xenos/d3d12/command_processor.cpp b/src/gpu/xenos/d3d12/command_processor.cpp
+index 9307896..ec9c2c5 100644
+--- a/src/gpu/xenos/d3d12/command_processor.cpp
++++ b/src/gpu/xenos/d3d12/command_processor.cpp
+@@ -183,23 +183,14 @@ bool D3D12CommandProcessor::ExecutePacketType3_EVENT_WRITE_ZPD(memory::RingBuffe
+   bool is_end = is_end_via_z_pass || is_end_via_z_fail;
+ 
+   if (!is_end) {
+-    if (active_occlusion_query_.valid &&
+-        active_occlusion_query_.sample_count_address != sample_count_addr) {
+-      DisableHostOcclusionQueries();
+-      return write_fallback_result();
+-    }
+     if (!BeginGuestOcclusionQuery(sample_count_addr)) {
+       return write_fallback_result();
+     }
++    // The end report may use another address, so zero this one for the guest's subtraction.
++    WriteSampleCounts(*sample_counts, 0);
+     return true;
+   }
+ 
+-  if (!active_occlusion_query_.valid ||
+-      active_occlusion_query_.sample_count_address != sample_count_addr) {
+-    DisableHostOcclusionQueries();
+-    return write_fallback_result();
+-  }
+-
+   if (!EndGuestOcclusionQuery(sample_counts)) {
+     return write_fallback_result();
+   }
+@@ -3161,6 +3152,10 @@ bool D3D12CommandProcessor::BeginSubmission(bool is_guest_command) {
+     primitive_processor_->BeginSubmission();
+ 
+     texture_cache_->BeginSubmission(submission_current_);
++
++    if (active_occlusion_query_.valid) {
++      OpenOcclusionQuerySegment();
++    }
+   }
+ 
+   if (is_opening_frame) {
+@@ -3232,11 +3227,8 @@ bool D3D12CommandProcessor::EndSubmission(bool is_swap) {
+   if (submission_open_) {
+     REX_ASSERT(!scratch_buffer_used_);
+ 
+-    if (active_occlusion_query_.valid && occlusion_query_heap_) {
+-      deferred_command_list_.D3DEndQuery(occlusion_query_heap_.Get(), D3D12_QUERY_TYPE_OCCLUSION,
+-                                         active_occlusion_query_.host_index);
+-      active_occlusion_query_ = {};
+-    }
++    // The guest query stays active and continues in the next submission.
++    CloseOcclusionQuerySegment();
+ 
+     pipeline_cache_->EndSubmission();
+ 
+@@ -4725,67 +4717,91 @@ void D3D12CommandProcessor::CollectGPUTimestamps(u64 first_submission, u64 last_
+ #endif
+ 
+ void D3D12CommandProcessor::DisableHostOcclusionQueries() {
+-  if (active_occlusion_query_.valid && occlusion_query_heap_) {
+-    u32 host_index = active_occlusion_query_.host_index;
+-    // Clear before EndSubmission so its safety net does not issue a second EndQuery.
+-    active_occlusion_query_ = {};
+-    if (BeginSubmission(true)) {
+-      deferred_command_list_.D3DEndQuery(occlusion_query_heap_.Get(), D3D12_QUERY_TYPE_OCCLUSION,
+-                                         host_index);
+-      EndSubmission(false);
+-    }
+-  } else {
+-    active_occlusion_query_ = {};
++  if (active_occlusion_query_.host_open && BeginSubmission(true)) {
++    CloseOcclusionQuerySegment();
++    EndSubmission(false);
+   }
++  active_occlusion_query_ = {};
+   occlusion_query_cursor_ = 0;
+   occlusion_query_resources_available_ = false;
+ }
+ 
+-bool D3D12CommandProcessor::BeginGuestOcclusionQuery(u32 sample_count_address) {
+-  if (!GetXenosSettings().occlusion_query_enable.Get() || !occlusion_query_resources_available_) {
++bool D3D12CommandProcessor::OpenOcclusionQuerySegment() {
++  // A query the guest never ends would otherwise collect a segment per submission forever.
++  constexpr size_t kMaxSegments = 64;
++  if (active_occlusion_query_.host_open || !occlusion_query_heap_) {
+     return false;
+   }
+-  if (active_occlusion_query_.valid) {
+-    REXGPU_WARN(
+-        "D3D12CommandProcessor: Occlusion query begin issued while another query is active");
+-    DisableHostOcclusionQueries();
++  if (active_occlusion_query_.segments.size() >= kMaxSegments) {
++    REXGPU_WARN("D3D12CommandProcessor: Occlusion query never ended, abandoning it");
++    active_occlusion_query_ = {};
+     return false;
+   }
+-
+   u32 host_index = 0;
+   if (!AcquireOcclusionQueryIndex(host_index)) {
+     return false;
+   }
+-  if (!BeginSubmission(true)) {
++  deferred_command_list_.D3DBeginQuery(occlusion_query_heap_.Get(), D3D12_QUERY_TYPE_OCCLUSION,
++                                       host_index);
++  active_occlusion_query_.host_index = host_index;
++  active_occlusion_query_.host_open = true;
++  return true;
++}
++
++void D3D12CommandProcessor::CloseOcclusionQuerySegment() {
++  if (!active_occlusion_query_.host_open || !occlusion_query_heap_ || !occlusion_query_readback_) {
++    return;
++  }
++  u32 host_index = active_occlusion_query_.host_index;
++  deferred_command_list_.D3DEndQuery(occlusion_query_heap_.Get(), D3D12_QUERY_TYPE_OCCLUSION,
++                                     host_index);
++  deferred_command_list_.D3DResolveQueryData(
++      occlusion_query_heap_.Get(), D3D12_QUERY_TYPE_OCCLUSION, host_index, 1,
++      occlusion_query_readback_.Get(), sizeof(u64) * host_index);
++  active_occlusion_query_.segments.push_back(host_index);
++  active_occlusion_query_.host_open = false;
++}
++
++bool D3D12CommandProcessor::BeginGuestOcclusionQuery(u32 sample_count_address) {
++  if (!GetXenosSettings().occlusion_query_enable.Get() || !occlusion_query_resources_available_) {
+     return false;
+   }
++  if (active_occlusion_query_.valid) {
++    if (occlusion_query_log_count_ < 32) {
++      ++occlusion_query_log_count_;
++      REXGPU_INFO("Occlusion query restarted while active, old=0x{:08X} new=0x{:08X}",
++                  active_occlusion_query_.sample_count_address, sample_count_address);
++    }
++    if (active_occlusion_query_.host_open && BeginSubmission(true)) {
++      CloseOcclusionQuerySegment();
++    }
++    active_occlusion_query_ = {};
++  }
+ 
+-  deferred_command_list_.D3DBeginQuery(occlusion_query_heap_.Get(), D3D12_QUERY_TYPE_OCCLUSION,
+-                                       host_index);
++  if (!BeginSubmission(true)) {
++    return false;
++  }
+   active_occlusion_query_.sample_count_address = sample_count_address;
+-  active_occlusion_query_.host_index = host_index;
+   active_occlusion_query_.valid = true;
++  if (!OpenOcclusionQuerySegment()) {
++    active_occlusion_query_ = {};
++    return false;
++  }
+   return true;
+ }
+ 
+ bool D3D12CommandProcessor::EndGuestOcclusionQuery(xenos::DepthSampleCounts* sample_counts) {
+   if (!GetXenosSettings().occlusion_query_enable.Get() || !occlusion_query_resources_available_ ||
+-      !active_occlusion_query_.valid || !occlusion_query_heap_ || !occlusion_query_readback_) {
++      !active_occlusion_query_.valid || !occlusion_query_readback_mapping_) {
+     return false;
+   }
+ 
+-  u32 host_index = active_occlusion_query_.host_index;
+-  active_occlusion_query_ = {};
+-
+   if (!BeginSubmission(true)) {
+     return false;
+   }
+-
+-  deferred_command_list_.D3DEndQuery(occlusion_query_heap_.Get(), D3D12_QUERY_TYPE_OCCLUSION,
+-                                     host_index);
+-  deferred_command_list_.D3DResolveQueryData(
+-      occlusion_query_heap_.Get(), D3D12_QUERY_TYPE_OCCLUSION, host_index, 1,
+-      occlusion_query_readback_.Get(), sizeof(u64) * host_index);
++  CloseOcclusionQuerySegment();
++  const ActiveOcclusionQuery query = std::move(active_occlusion_query_);
++  active_occlusion_query_ = {};
+ 
+   if (!EndSubmission(false)) {
+     return false;
+@@ -4796,13 +4812,20 @@ bool D3D12CommandProcessor::EndGuestOcclusionQuery(xenos::DepthSampleCounts* sam
+   if (submission_completed_ < query_submission) {
+     return false;
+   }
+-  if (!occlusion_query_readback_mapping_) {
+-    return false;
+-  }
+ 
+-  u64 samples = occlusion_query_readback_mapping_[host_index];
++  u64 samples = 0;
++  for (u32 host_index : query.segments) {
++    samples += occlusion_query_readback_mapping_[host_index];
++  }
+   samples = NormalizeOcclusionSamples(samples);
+   WriteGuestOcclusionResult(sample_counts, samples);
++  if (occlusion_query_log_count_ < 32 && (samples != 0 || occlusion_query_log_count_ < 8)) {
++    ++occlusion_query_log_count_;
++    REXGPU_INFO("Occlusion query begin=0x{:08X} end=0x{:08X} segments={} samples={}",
++                query.sample_count_address,
++                register_file_->values[std::to_underlying(xenos::Register::RB_SAMPLE_COUNT_ADDR)],
++                query.segments.size(), samples);
++  }
+   return true;
+ }
+ 
+diff --git a/src/gpu/xenos/d3d12/command_processor.h b/src/gpu/xenos/d3d12/command_processor.h
+index ee5c81c..eb8a002 100644
+--- a/src/gpu/xenos/d3d12/command_processor.h
++++ b/src/gpu/xenos/d3d12/command_processor.h
+@@ -417,6 +417,9 @@ class D3D12CommandProcessor : public CommandProcessor {
+   bool BeginGuestOcclusionQuery(u32 sample_count_address);
+   bool EndGuestOcclusionQuery(xenos::DepthSampleCounts* sample_counts);
+   void DisableHostOcclusionQueries();
++  // A D3D12 query cannot span command lists, so one guest query is a sum of host segments.
++  bool OpenOcclusionQuerySegment();
++  void CloseOcclusionQuerySegment();
+   u64 NormalizeOcclusionSamples(u64 samples) const;
+   void WriteGuestOcclusionResult(xenos::DepthSampleCounts* sample_counts, u64 samples);
+ 
+@@ -622,7 +625,10 @@ class D3D12CommandProcessor : public CommandProcessor {
+     u32 sample_count_address = 0;
+     u32 host_index = UINT32_MAX;
+     bool valid = false;
++    bool host_open = false;
++    std::vector<u32> segments;
+   } active_occlusion_query_;
++  u32 occlusion_query_log_count_ = 0;
+ 
+ #ifdef REXGLUE_ENABLE_PERF_COUNTERS
+   /** perf.gpu_timing state, a begin and an end timestamp per ring slot. */

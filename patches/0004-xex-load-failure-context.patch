@@ -1,0 +1,30 @@
+# Fix: log the guest caller and status when a dynamic XEX load fails.
+# Evidence: M2 shows five side-module failures on the same host thread shortly
+# before a guest null read; the existing filesystem log has no caller address.
+# Why: this identifies whether the failed load and the later fault share a guest
+# call path without dumping guest code or changing the returned status.
+# Upstream: candidate; useful generic loader diagnostics, needs upstream review.
+
+diff --git a/src/kernel/xboxkrnl/xboxkrnl_xex.cpp b/src/kernel/xboxkrnl/xboxkrnl_xex.cpp
+--- a/src/kernel/xboxkrnl/xboxkrnl_xex.cpp
++++ b/src/kernel/xboxkrnl/xboxkrnl_xex.cpp
+@@ -19,6 +19,7 @@
+ #include <rex/kernel/object/module_object.h>
+ #include <rex/kernel/types/thread.h>
+ #include <rex/kernel/object/kernel_thread.h>
++#include <rex/kernel/thread_state.h>
+ #include <rex/kernel/types/status.h>
+ #include "kernel/stub_log.h"
+ #include "kernel/title_state.h"
+@@ -118,6 +119,11 @@
+       hmodule = user_module->hmodule_ptr;
+       result = X_STATUS_SUCCESS;
+     } else if (!loaded) {
+       result = ToXStatus(loaded.error());
++      const ThreadState* state = ThreadState::Get();
++      const PPCContext* context = state ? state->GetContext() : nullptr;
++      REXSYS_WARN("XexLoadImage failed status={:08X}, guest_thread={:08X}, caller_lr={:08X}",
++                  result, state ? state->GetThreadID() : u32{0xFFFFFFFF},
++                  context ? static_cast<u32>(context->lr) : u32{0});
+     }
+   }
