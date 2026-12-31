@@ -2,6 +2,7 @@
 
 ## 0.1.5
 
+- Audio Logging setting, off by default, to help find why some players' music and effects cut out. It does not fix the problem. Updating rebuilds the game once.
 - First Linux release, as an AppImage for 64-bit PCs with glibc 2.39 or newer (such as Ubuntu 24.04) and Vulkan. It has not been tested with the game.
 - Experimental Vulkan graphics backend, off by default, in RecompLauncher's settings. The distant-model and glare fixes now work on it. It can stutter the first time through an area. Updating rebuilds the game once.
 

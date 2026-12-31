@@ -116,6 +116,17 @@
         { "label": "Off", "args": [] },
         { "label": "On", "args": ["--hid.mnk_mode=true"] }
       ]
+    },
+    {
+      "id": "audio_log",
+      "label": "Audio Logging",
+      "help": "Turn on to report sound cutting out. Note the time it happens and send the log.",
+      "group": "Troubleshooting",
+      "in": "args",
+      "choices": [
+        { "label": "Off", "args": [] },
+        { "label": "On", "args": ["--apu.log_activity=true"] }
+      ]
     }
   ],
   "system": {

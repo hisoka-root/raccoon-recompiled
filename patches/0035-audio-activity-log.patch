@@ -1,0 +1,321 @@
+# Log audio activity once a second, off by default (apu.log_activity).
+# Why: players report music and effects cutting out and nothing shows in their logs. The lines say
+# whether the title, the XMA decoder or the mixer went quiet. Counts and context numbers only.
+# Upstream: no, diagnostic.
+
+diff --git a/include/rex/apu/audio_system.h b/include/rex/apu/audio_system.h
+index c4ae8f4e..4e79551b 100644
+--- a/include/rex/apu/audio_system.h
++++ b/include/rex/apu/audio_system.h
+@@ -54,6 +54,8 @@ class REX_APU_API AudioSettings final : public SettingOwner {
+               "Silence a stream that stays above this peak. When 0, the limit is off",
+               Range{0.0, 8.0});
+   REX_SETTING(u32, max_queued_frames, 8, "Frames a stream may queue", Range{4, 64}, kLockedInGame);
++  REX_SETTING(bool, log_activity, false,
++              "Log audio activity once a second, for diagnosing dropouts");
+ };
+ 
+ /**
+diff --git a/src/kernel/apu.cpp b/src/kernel/apu.cpp
+index 370d87f3..4095920b 100644
+--- a/src/kernel/apu.cpp
++++ b/src/kernel/apu.cpp
+@@ -2,7 +2,9 @@
+ 
+ #include <algorithm>
+ #include <array>
++#include <bit>
+ #include <chrono>
++#include <cmath>
+ #include <cstddef>
+ 
+ #include <rex/platform/perf.h>
+@@ -19,6 +21,7 @@
+ #include <rex/platform/sync.h>
+ 
+ #include "kernel/thread_wait.h"
++#include "kernel/xma/activity.h"
+ #include "kernel/xma/decoder.h"
+ #include "kernel/title_state.h"
+ 
+@@ -78,8 +81,58 @@ Result<void> APU::Setup() {
+   return Ok();
+ }
+ 
++void APU::LogActivity() {
++  if (!audio_) {
++    return;
++  }
++  auto& counts = xma::activity;
++  const bool enabled = audio_->GetSettings().log_activity.Get();
++  counts.enabled.store(enabled, std::memory_order_relaxed);
++  if (!enabled) {
++    log_.since = {};
++    return;
++  }
++  const auto now = std::chrono::steady_clock::now();
++  const bool first = log_.since == std::chrono::steady_clock::time_point{};
++  const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(now - log_.since);
++  if (!first && elapsed < std::chrono::seconds(1)) {
++    return;
++  }
++  const rex::apu::AudioStats stats = audio_->GetStats();
++  f32 peak = 0.0f;
++  {
++    std::lock_guard lock(mutex_);
++    std::swap(peak, log_.peak);
++  }
++  u32 voices = 0;
++  for (auto& word : counts.voices) {
++    voices += static_cast<u32>(std::popcount(word.exchange(0)));
++  }
++  const u32 callbacks = log_.callbacks.exchange(0);
++  const u32 frames = log_.frames.exchange(0);
++  const u32 refused = log_.refused.exchange(0);
++  const u32 kicks = counts.kicks.exchange(0);
++  const u32 runs = counts.runs.exchange(0);
++  const u32 subframes = counts.subframes.exchange(0);
++  const u32 no_room = counts.no_room.exchange(0);
++  const u32 no_input = counts.no_input.exchange(0);
++  const u32 no_output = counts.no_output.exchange(0);
++  if (!first) {
++    REXAPU_INFO(
++        "audio {} ms: title callbacks={} frames={} refused={} peak={:.3f} | mixer streams={} "
++        "queued={} underruns={} | xma voices={} kicks={} runs={} written={} no_room={} "
++        "no_input={} no_output={}",
++        elapsed.count(), callbacks, frames, refused, peak, stats.open_streams,
++        stats.queued_frames, stats.underruns - log_.underruns, voices, kicks, runs, subframes,
++        no_room, no_input, no_output);
++  }
++  log_.underruns = stats.underruns;
++  log_.since = now;
++}
++
+ void APU::WorkerMain() {
+   while (worker_running_) {
++    LogActivity();
+     auto result = platform::WaitAny(wait_handles_.data(), wait_handles_.size(), true,
+                                     std::chrono::milliseconds(500));
+     if (result.first == platform::WaitResult::kFailed) {
+@@ -108,6 +161,7 @@ void APU::WorkerMain() {
+       if (client_callback) {
+         REX_PROFILE_SCOPE_TEXT("apu", "rex::kernel::APU->client_callback");
+         u64 args[] = {client_callback_arg};
++        ++log_.callbacks;
+         StateOf(runtime_).GetFunctionDispatcher()->Execute(
+             KernelThread::GetCallingThread()->GetThreadState(), client_callback, args,
+             std::size(args));
+@@ -229,7 +283,17 @@ void APU::SubmitFrame(u32 index, u32 samples_ptr) {
+       client.faded = true;
+     }
+   }
+-  if (auto submitted = audio_->Submit(client.stream, frame); !submitted && !client.refused_logged) {
++  ++log_.frames;
++  if (xma::activity.enabled.load(std::memory_order_relaxed)) {
++    for (const f32 sample : frame) {
++      log_.peak = std::max(log_.peak, std::abs(sample));
++    }
++  }
++  auto submitted = audio_->Submit(client.stream, frame);
++  if (!submitted) {
++    ++log_.refused;
++  }
++  if (!submitted && !client.refused_logged) {
+     client.refused_logged = true;
+     REXAPU_WARN("the audio system refused a frame for client {}, {}", index,
+                 submitted.error().message);
+diff --git a/src/kernel/apu.h b/src/kernel/apu.h
+index 92ff5ecd..2dec60b0 100644
+--- a/src/kernel/apu.h
++++ b/src/kernel/apu.h
+@@ -12,6 +12,7 @@
+ 
+ #include <array>
+ #include <atomic>
++#include <chrono>
+ #include <memory>
+ #include <mutex>
+ 
+@@ -131,9 +132,19 @@ class APU : public NonCopyable {
+   };
+ 
+   void WorkerMain();
++  // apu.log_activity: one line a second on what the title, decoder and mixer did.
++  void LogActivity();
+ 
+   TitleRuntime& runtime_;
+   rex::apu::IAudioSystem* audio_;
++  struct {
++    std::chrono::steady_clock::time_point since{};
++    u64 underruns = 0;
++    std::atomic<u32> callbacks{0};
++    std::atomic<u32> frames{0};
++    std::atomic<u32> refused{0};
++    f32 peak = 0.0f;  // Guarded by mutex_.
++  } log_;
+   u32 queued_frames_;
+   std::unique_ptr<XMADecoder> xma_decoder_;
+   std::atomic<bool> worker_running_{false};
+diff --git a/src/kernel/xma/activity.h b/src/kernel/xma/activity.h
+new file mode 100644
+index 00000000..81c44d0e
+--- /dev/null
++++ b/src/kernel/xma/activity.h
+@@ -0,0 +1,25 @@
++#pragma once
++
++// Counters behind apu.log_activity. They hold counts and context numbers, never audio data.
++
++#include <array>
++#include <atomic>
++
++#include <rex/types.h>
++
++namespace rex::kernel::xma {
++
++struct Activity {
++  std::atomic<bool> enabled{false};
++  std::atomic<u32> kicks{0};      // The title enabled a context.
++  std::atomic<u32> runs{0};       // The decoder looked at an enabled context.
++  std::atomic<u32> subframes{0};  // Output blocks written to the title's buffers.
++  std::atomic<u32> no_room{0};    // The title's output buffer had no room.
++  std::atomic<u32> no_input{0};   // The title had supplied no input.
++  std::atomic<u32> no_output{0};  // Input and room, but nothing decoded.
++  std::array<std::atomic<u64>, 5> voices{};  // Contexts seen since the last report.
++};
++
++inline Activity activity;
++
++}  // namespace rex::kernel::xma
+diff --git a/src/kernel/xma/context.cpp b/src/kernel/xma/context.cpp
+index 82c03e1d..04b35cbe 100644
+--- a/src/kernel/xma/context.cpp
++++ b/src/kernel/xma/context.cpp
+@@ -17,6 +17,7 @@
+ #include <cmath>
+ #include <cstring>
+ 
++#include "kernel/xma/activity.h"
+ #include "kernel/xma/context.h"
+ #include "kernel/xma/decoder.h"
+ #include "kernel/xma/packet.h"
+@@ -95,6 +96,20 @@ bool XMAContext::Work() {
+   XMA_CONTEXT_DATA data(context_ptr);
+   const XMA_CONTEXT_DATA initial_data = data;
+ 
++  // Runs on every return below, after the context has its final state.
++  struct RunNote {
++    XMAContext* context;
++    const XMA_CONTEXT_DATA& initial;
++    const XMA_CONTEXT_DATA& data;
++    ~RunNote() {
++      if (xma::activity.enabled.load(std::memory_order_relaxed)) {
++        context->NoteRun(initial, data);
++      }
++    }
++  };
++  written_in_run_ = 0;
++  const RunNote run_note{this, initial_data, data};
++
+   if (!data.output_buffer_valid) {
+     return true;
+   }
+@@ -140,8 +155,64 @@ bool XMAContext::Work() {
+   return true;
+ }
+ 
++void XMAContext::NoteRun(const XMA_CONTEXT_DATA& initial, const XMA_CONTEXT_DATA& data) {
++  auto& counts = xma::activity;
++  const auto now = std::chrono::steady_clock::now();
++  // A context the title stopped running for a while starts over.
++  if (now - last_run_ > std::chrono::milliseconds(250)) {
++    silent_since_ = {};
++    silence_reported_ = false;
++  }
++  last_run_ = now;
++  ++counts.runs;
++  counts.voices[(GetID() / 64) % counts.voices.size()] |= u64{1} << (GetID() % 64);
++
++  const char* cause = nullptr;
++  if (written_in_run_) {
++    counts.subframes += written_in_run_;
++  } else if (!initial.output_buffer_valid) {
++    ++counts.no_room;
++  } else if (!data.IsAnyInputBufferValid() && !current_frame_remaining_subframes_) {
++    ++counts.no_input;
++    cause = "no input";
++  } else if (remaining_subframe_blocks_in_output_buffer_ <
++             static_cast<i32>(std::max<u32>(1, data.subframe_decode_count) +
++                              data.output_buffer_padding)) {
++    ++counts.no_room;
++  } else {
++    ++counts.no_output;
++    cause = "no output";
++  }
++
++  const auto silent_ms = [&] {
++    return std::chrono::duration_cast<std::chrono::milliseconds>(now - silent_since_).count();
++  };
++  if (!cause) {
++    if (silence_reported_) {
++      REXAPU_INFO("xma context {} resumed after {} ms", GetID(), silent_ms());
++    }
++    silent_since_ = {};
++    silence_reported_ = false;
++    return;
++  }
++  if (silent_since_ == std::chrono::steady_clock::time_point{}) {
++    silent_since_ = now;
++  } else if (!silence_reported_ && silent_ms() >= 500) {
++    silence_reported_ = true;
++    REXAPU_INFO(
++        "xma context {} silent for {} ms: {} (input0={} input1={} current={} read_offset={} "
++        "error={})",
++        GetID(), silent_ms(), cause, u32{data.input_buffer_0_valid},
++        u32{data.input_buffer_1_valid}, u32{data.current_buffer},
++        u32{data.input_buffer_read_offset}, u32{data.error_status});
++  }
++}
++
+ void XMAContext::Enable() {
+   std::lock_guard<std::mutex> lock(lock_);
++  if (xma::activity.enabled.load(std::memory_order_relaxed)) {
++    ++xma::activity.kicks;
++  }
+   SetEnabled(true);
+ }
+ 
+@@ -449,6 +520,7 @@ u8 XMAContext::Consume(memory::RingBuffer* output_rb, const XMA_CONTEXT_DATA* da
+ 
+   remaining_subframe_blocks_in_output_buffer_ -= subframes_to_write + headroom;
+   current_frame_remaining_subframes_ -= subframes_to_write;
++  written_in_run_ += static_cast<u8>(subframes_to_write);
+   return static_cast<u8>(subframes_to_write);
+ }
+ 
+diff --git a/src/kernel/xma/context.h b/src/kernel/xma/context.h
+index 90728125..e5e0fe56 100644
+--- a/src/kernel/xma/context.h
++++ b/src/kernel/xma/context.h
+@@ -13,6 +13,7 @@
+ 
+ #include <array>
+ #include <atomic>
++#include <chrono>
+ #include <mutex>
+ 
+ #include <rex/kernel/heap.h>
+@@ -312,6 +313,13 @@ class XMAContext {
+   u8 loop_frame_output_limit_ = 0;
+   bool loop_start_skip_pending_ = false;
+ 
++  // apu.log_activity: notes one decoder run, and reports a context that stays silent.
++  void NoteRun(const XMA_CONTEXT_DATA& initial, const XMA_CONTEXT_DATA& data);
++  u32 written_in_run_ = 0;
++  std::chrono::steady_clock::time_point last_run_{};
++  std::chrono::steady_clock::time_point silent_since_{};
++  bool silence_reported_ = false;
++
+   bool carry_valid_ = false;
+   /**
+    * Pending limit and skip belong to the frame being assembled,
