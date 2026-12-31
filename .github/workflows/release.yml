@@ -10,7 +10,7 @@ on:
         description: Version such as 0.1.0
         required: true
       linux_only:
-        description: Only build the AppImage, to try it. No release is made.
+        description: Only build the AppImage and attach it to this version's existing release.
         type: boolean
         default: false
 
@@ -161,10 +161,14 @@ jobs:
           path: out/release/RaccoonRecompiled-v${{ inputs.version }}-Linux-x64.AppImage*
           compression-level: 0
 
-  # Adds the AppImage to the draft the Windows job made. A failed Linux build leaves that draft
-  # with the Windows release alone.
+  # Adds the AppImage to the draft the Windows job made, or on a Linux-only run to the release the
+  # version already has, published or not. A failed Linux build leaves that release as it was.
   attach-linux:
     needs: [windows, linux]
+    # Without "!cancelled()" a skipped Windows job would skip this one too.
+    if: >-
+      !cancelled() && needs.linux.result == 'success' &&
+      (needs.windows.result == 'success' || (inputs.linux_only && needs.windows.result == 'skipped'))
     runs-on: ubuntu-latest
     env:
       VERSION: ${{ inputs.version }}
@@ -174,5 +178,5 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: linux-release
-      - name: Attach the AppImage to the draft
+      - name: Attach the AppImage to the release
         run: gh release upload "v$VERSION" RaccoonRecompiled-v*-Linux-x64.AppImage*
