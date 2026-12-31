@@ -40,6 +40,17 @@
   "saves": ["{data}/B13EBABEBABEBABE"],
   "settings": [
     {
+      "id": "graphics_backend",
+      "label": "Graphics Backend",
+      "help": "Vulkan is experimental and can stutter the first time through an area.",
+      "group": "Graphics",
+      "in": "args",
+      "choices": [
+        { "label": "Direct3D 12", "args": [] },
+        { "label": "Vulkan (experimental)", "args": ["--gpu.driver=vulkan"] }
+      ]
+    },
+    {
       "id": "frame_rate",
       "label": "Frame Rate",
       "help": "60 is experimental. Choose 30 if anything moves or sounds wrong.",

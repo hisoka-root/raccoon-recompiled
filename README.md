@@ -4,6 +4,8 @@ An unofficial, fan-made native PC static recompilation of the US Xbox 360 releas
 
 **60 fps (experimental):** off by default. Turn it on in RecompLauncher's settings, or start `raccoon_recompiled.exe --gpu.vblank_rate=120`. A short play test ran well; the full campaign has not been checked at 60 fps.
 
+**Vulkan (experimental):** Direct3D 12 is the default. Choose Vulkan in RecompLauncher's settings, or add `--gpu.driver=vulkan`. Expect some stutter the first time through an area while shaders are built.
+
 ## You need your own legal copy of the game
 
 **This repository contains no game, and it will not run without one.** You must own a legitimate copy of the US Xbox 360 release and supply its files yourself, as an already-extracted game folder.
@@ -52,7 +54,7 @@ To check the whole folder, set `ORC_GAME_DIR` and run `python tools/validate_gam
 | Platform | State |
 |---|---|
 | Windows x64 | The campaign starts and is playable with a controller. A full playthrough, saving and loading have not been verified. |
-| Linux x64 | Not yet built or tested. The graphics fixes below that are Direct3D 12 only do not apply to it. |
+| Linux x64 | Not yet built or tested. It would use the Vulkan backend. |
 
 Check the [Releases](https://github.com/hisoka-root/raccoon-recompiled/releases) page for downloads. If none is listed, build it yourself from your own game files.
 
@@ -60,7 +62,7 @@ Check the [Releases](https://github.com/hisoka-root/raccoon-recompiled/releases)
 
 A release holds **no game files and no code translated from them**. It holds a setup program, the SDK and a compiler, and it builds the game on your PC from your own copy. Expect a few minutes and about 4 GB of free space.
 
-- **With [RecompLauncher](https://recomplauncher.com):** pick your game folder, accept Microsoft's license terms for the download, and let it set up. Its settings screen offers internal resolution, texture filtering, anti-aliasing, fullscreen, and keyboard and mouse.
+- **With [RecompLauncher](https://recomplauncher.com):** pick your game folder, accept Microsoft's license terms for the download, and let it set up. Its settings screen offers the graphics backend, internal resolution, texture filtering, anti-aliasing, fullscreen, and keyboard and mouse.
 - **By hand:** unzip into a folder you can write to (not Program Files) and start `raccoon_recompiled.exe`. It asks for your game folder, then asks you to accept the license terms.
 
 Setup downloads about 600 MB of Microsoft's C++ and Windows libraries, under [Microsoft's license terms](https://visualstudio.microsoft.com/license-terms/). Nothing else is downloaded, and Visual Studio is not needed. The game is built into `built\`, saves and settings go to `user\` (or where RecompLauncher says), and a failed setup leaves its details in `setup.log`. That log can quote code translated from the game, so do not post it publicly. Do not share the `built` folder.
