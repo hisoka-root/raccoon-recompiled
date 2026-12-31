@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.4
+
+- Fixed music, speech and other sounds dropping out or playing at the wrong time during play. Updating rebuilds the game once.
+
 ## 0.1.3
 
 - Fixed setup failing with "Setting up the compiler failed" on PCs without Visual Studio.
