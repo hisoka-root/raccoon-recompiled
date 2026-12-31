@@ -54,7 +54,7 @@ To check the whole folder, set `ORC_GAME_DIR` and run `python tools/validate_gam
 | Platform | State |
 |---|---|
 | Windows x64 | The campaign starts and is playable with a controller. Saving and loading work. A full playthrough has not been verified. |
-| Linux x64 | An AppImage is built from the next release on. It has **not been tested** with the game. It uses the Vulkan backend. |
+| Linux x64 | Released as an AppImage from 0.1.5. It has **not been tested** with the game. It uses the Vulkan backend. |
 
 Check the [Releases](https://github.com/hisoka-root/raccoon-recompiled/releases) page for downloads. If none is listed, build it yourself from your own game files.
 
