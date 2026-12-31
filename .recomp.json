@@ -33,9 +33,9 @@
       "link": "https://github.com/hisoka-root"
     }
   ],
-  "notes": "Unofficial fan project. No game content is included; you need your own legal copy. The campaign is playable on Windows with a controller. A full playthrough and saving are not yet verified. Linux is untested.",
+  "notes": "Unofficial fan project. No game content is included; you need your own legal copy. The campaign is playable on Windows with a controller. Saving and loading work. A full playthrough is not yet verified. Linux is untested.",
   "help": [
-    "Testing a full campaign playthrough and saves",
+    "Testing a full campaign playthrough",
     "Building and testing on Linux"
   ],
   "tags": [
