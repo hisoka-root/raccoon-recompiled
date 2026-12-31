@@ -16,6 +16,12 @@ You may modify FFmpeg and replace `rexkernel.dll` with your own build of it: cha
 
 The `rex*.dll` libraries are built from the [ReXGlue SDK](https://github.com/rexglue/rexglue-sdk) by Tom Clay, which derives in part from [Xenia](https://xenia.jp) by Ben Vanik and the Xenia project contributors. BSD 3-Clause license: `licenses/LICENSE`.
 
+## Linux release
+
+On Linux the same libraries are `librex*.so`; FFmpeg is in `librexkernel.so` and can be replaced the same way, in the AppImage's `build-kit/sdk/lib` folder (unpack it with `--appimage-extract`) and in the `built` folder.
+
+The AppImage also carries GCC 13's C++ library and its headers (GPL 3.0 with the GCC Runtime Library Exception), the system libraries its build tools need, from Ubuntu 22.04 (their license files are in `licenses/tools`), and the [AppImage runtime](https://github.com/AppImage/type2-runtime) (MIT, with statically linked libraries listed by that project). Setup downloads Ubuntu's C, X11 and Wayland development packages from Ubuntu; they are not part of this project or its releases.
+
 ## Other libraries
 
 The SDK includes further components, among them SDL3, Dear ImGui, spdlog, toml++, TLSF, xxHash, SIMDe, Tracy, glslang, Vulkan headers and libmspack. Each has its own folder under `licenses`.

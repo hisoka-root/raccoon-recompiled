@@ -64,12 +64,13 @@ class PackageError(Exception):
     pass
 
 
-def build_key(project_root: Path, sdk_commit: str) -> str:
+def build_key(project_root: Path, sdk_commit: str, sources=SOURCE_FILES,
+              extra=BUILD_KEY_FILES) -> str:
     """Setup rebuilds the game only when this differs from the key it last built with.
 
     It hashes the inputs, not the SDK's binaries, which differ on every release build.
     """
-    names = [source for source, _ in SOURCE_FILES] + list(BUILD_KEY_FILES)
+    names = [source for source, _ in sources] + list(extra)
     names += sorted(f"patches/{path.name}" for path in (project_root / "patches").glob("*.patch"))
     digest = hashlib.sha256(sdk_commit.encode())
     for name in names:

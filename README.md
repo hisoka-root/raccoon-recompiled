@@ -54,7 +54,7 @@ To check the whole folder, set `ORC_GAME_DIR` and run `python tools/validate_gam
 | Platform | State |
 |---|---|
 | Windows x64 | The campaign starts and is playable with a controller. Saving and loading work. A full playthrough has not been verified. |
-| Linux x64 | Not yet built or tested. It would use the Vulkan backend. |
+| Linux x64 | An AppImage is built from the next release on. It has **not been tested** with the game. It uses the Vulkan backend. |
 
 Check the [Releases](https://github.com/hisoka-root/raccoon-recompiled/releases) page for downloads. If none is listed, build it yourself from your own game files.
 
@@ -66,6 +66,20 @@ A release holds **no game files and no code translated from them**. It holds a s
 - **By hand:** unzip into a folder you can write to (not Program Files) and start `raccoon_recompiled.exe`. It asks for your game folder, then asks you to accept the license terms.
 
 Setup downloads about 600 MB of Microsoft's C++ and Windows libraries, under [Microsoft's license terms](https://visualstudio.microsoft.com/license-terms/). Nothing else is downloaded, and Visual Studio is not needed. The game is built into `built\`, saves and settings go to `user\` (or where RecompLauncher says), and a failed setup leaves its details in `setup.log`. That log can quote code translated from the game, so do not post it publicly. Do not share the `built` folder.
+
+## Installing on Linux (untested)
+
+The Linux release is one file, `RaccoonRecompiled-v<version>-Linux-x64.AppImage`. It needs a 64-bit PC with glibc 2.35 or newer (Ubuntu 22.04, SteamOS 3.5 or newer), a Vulkan-capable graphics driver and about 6 GB of free space. **Nobody has run the game on Linux yet**, so expect problems and please report them.
+
+- **With RecompLauncher:** pick your game folder and let it set up.
+- **By hand:** make the file executable and start it from a terminal, so you can see setup's progress:
+
+```
+chmod +x RaccoonRecompiled-v*-Linux-x64.AppImage
+./RaccoonRecompiled-v*-Linux-x64.AppImage --game_data_root=/path/to/your/extracted/game
+```
+
+Later starts remember the folder. Setup downloads about 10 MB of Ubuntu's C, X11 and Wayland development files from `archive.ubuntu.com`; the compiler and the C++ library are in the AppImage, so nothing has to be installed. Run directly, the AppImage keeps the built game, saves and `setup.log` in `~/.local/share/raccoon-recompiled` (or under `XDG_DATA_HOME`).
 
 ## Building from source on Windows
 

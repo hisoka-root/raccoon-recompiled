@@ -85,5 +85,92 @@ jobs:
             "out/release/RaccoonRecompiled-v$env:VERSION-Windows-x64.zip.sha256" `
             (Get-Item out/release/ffmpeg-source-*.zip).FullName `
             --draft --target $env:GITHUB_SHA --title "Raccoon Recompiled v$env:VERSION" `
-            --notes "No game files or game code are included: your PC builds the game from your own copy of the US Xbox 360 release. Windows x64. Not affiliated with Capcom."
+            --notes "No game files or game code are included: your PC builds the game from your own copy of the US Xbox 360 release. Windows x64, and Linux x64 where an AppImage is attached. Not affiliated with Capcom."
           exit $LASTEXITCODE
+
+  # The Linux release, built on Ubuntu 22.04 so that it runs on that system and newer ones.
+  linux:
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    container: ubuntu:22.04
+    timeout-minutes: 180
+    env:
+      VERSION: ${{ inputs.version }}
+      DEBIAN_FRONTEND: noninteractive
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Install the compiler and the SDK's libraries
+        run: |
+          apt-get update
+          apt-get install -y ca-certificates curl wget gnupg lsb-release software-properties-common
+          add-apt-repository -y ppa:ubuntu-toolchain-r/test
+          wget -qO /tmp/llvm.sh https://apt.llvm.org/llvm.sh
+          bash /tmp/llvm.sh 20
+          apt-get install -y g++-13 libstdc++-13-dev build-essential git unzip zip xz-utils file \
+            autoconf pkg-config python3-venv desktop-file-utils \
+            libgtk-3-dev libx11-xcb-dev libxss-dev libxtst-dev libwayland-dev libwayland-bin \
+            wayland-protocols libxkbcommon-dev libdecor-0-dev libasound2-dev libpulse-dev \
+            libpipewire-0.3-dev
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      # The container's user differs from the checkout's owner, which git otherwise refuses.
+      - name: Fetch the SDK's version tag
+        run: |
+          git config --global --add safe.directory '*'
+          git -C third_party/rexglue-sdk fetch --depth=1 origin tag v0.15.0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Fetch the pinned tools
+        run: |
+          python tools/fetch_release_tools.py out/tools --platform linux
+          echo "$GITHUB_WORKSPACE/out/tools/cmake/bin" >> "$GITHUB_PATH"
+          echo "$GITHUB_WORKSPACE/out/tools/ninja" >> "$GITHUB_PATH"
+      # Needs no SDK, so it comes first and fails fast.
+      - name: Build and test the setup program
+        run: |
+          cmake -S . -B out/build/launcher -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang-20 -DCMAKE_CXX_COMPILER=clang++-20 -DORC_BUILD_LAUNCHER=ON
+          cmake --build out/build/launcher
+          ctest --test-dir out/build/launcher --output-on-failure
+          python -m unittest discover -s tests -p "test_*.py"
+      - name: Build the SDK
+        env:
+          REXGLUE_GCC_INSTALL_DIR: /usr/lib/gcc/x86_64-linux-gnu/13
+        run: python tools/setup_sdk.py --config Release
+      - name: Package
+        run: |
+          python tools/package_linux.py "$VERSION" \
+            --launcher out/build/launcher/orc_launcher \
+            --sdk third_party/rexglue-sdk/out/install/linux-amd64 \
+            --llvm out/tools/llvm --cmake out/tools/cmake --ninja out/tools/ninja/ninja \
+            --appimagetool out/tools/appimagetool/appimagetool-x86_64.AppImage \
+            --appimage-runtime out/tools/appimage-runtime/runtime-x86_64 \
+            --tool-licenses out/tools/licenses
+      # Compiles and links with only what the release ships plus the libraries a player downloads.
+      - name: Check the packaged compiler
+        run: python tools/check_release_linux.py "out/release/RaccoonRecompiled-v$VERSION-Linux-x64.AppImage"
+      # Kept with the workflow run too, so it can be tried before anything is released.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-release
+          path: out/release/RaccoonRecompiled-v${{ inputs.version }}-Linux-x64.AppImage*
+          compression-level: 0
+
+  # Adds the AppImage to the draft the Windows job made. A failed Linux build leaves that draft
+  # with the Windows release alone.
+  attach-linux:
+    needs: [windows, linux]
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ inputs.version }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux-release
+      - name: Attach the AppImage to the draft
+        run: gh release upload "v$VERSION" RaccoonRecompiled-v*-Linux-x64.AppImage*
