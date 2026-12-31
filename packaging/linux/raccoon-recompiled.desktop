@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Raccoon Recompiled
+Exec=AppRun
+Icon=raccoon-recompiled
+Categories=Game;
+Terminal=false

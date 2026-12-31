@@ -9,7 +9,7 @@ include(cmake/orc_title.cmake)
 
 option(ORC_BUILD_RECOMPILED_TITLE "Build the generated title runtime" OFF)
 option(ORC_BUILD_XEX_INSPECTOR "Build the M0 SDK-backed XEX import inspector" OFF)
-option(ORC_BUILD_LAUNCHER "Build the release's setup and start program (Windows)" OFF)
+option(ORC_BUILD_LAUNCHER "Build the release's setup and start program" OFF)
 
 if(ORC_BUILD_RECOMPILED_TITLE OR ORC_BUILD_XEX_INSPECTOR)
     set(REXSDK_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/rexglue-sdk" CACHE PATH "ReXGlue SDK source tree")
@@ -73,7 +73,22 @@ endif()
 
 # The program that ships in a release and builds the game on the player's PC. Windows only, and
 # needs neither the SDK nor any game file.
-if(ORC_BUILD_LAUNCHER)
+if(ORC_BUILD_LAUNCHER AND NOT WIN32)
+    # The Linux release's AppRun. It links its own C++ library, so it starts on any PC with a
+    # new enough glibc.
+    orc_read_default_xex_hash(ORC_LAUNCHER_XEX_SHA256)
+    enable_language(C)  # for excrypt's SHA-256
+    set(ORC_EXCRYPT "${CMAKE_CURRENT_SOURCE_DIR}/third_party/rexglue-sdk/thirdparty/excrypt/src")
+    add_executable(orc_launcher src/launcher/setup_main_linux.cpp src/launcher/setup_plan.cpp
+        src/launcher/game_folder.cpp "${ORC_EXCRYPT}/excrypt_sha2.c")
+    set_source_files_properties("${ORC_EXCRYPT}/excrypt_sha2.c"
+        PROPERTIES COMPILE_OPTIONS "-w;-maes;-msse4.1;-Dmin(a,b)=((a)<(b)?(a):(b))")
+    target_include_directories(orc_launcher PRIVATE src "${ORC_EXCRYPT}")
+    target_compile_definitions(orc_launcher PRIVATE
+        ORC_DEFAULT_XEX_SHA256="${ORC_LAUNCHER_XEX_SHA256}")
+    target_link_libraries(orc_launcher PRIVATE ${CMAKE_DL_LIBS})
+    target_link_options(orc_launcher PRIVATE -static-libstdc++ -static-libgcc)
+elseif(ORC_BUILD_LAUNCHER)
     orc_read_default_xex_hash(ORC_LAUNCHER_XEX_SHA256)
     add_executable(orc_launcher WIN32
         src/launcher/setup_main.cpp src/launcher/setup_plan.cpp src/launcher/game_folder.cpp)

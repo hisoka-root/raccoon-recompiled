@@ -1,0 +1,14 @@
+ea9a27e0ebdd0cfc9c750d94f8074f3a35d1f97dcc77ae04c370fb498a6b6db2 https://archive.ubuntu.com/ubuntu/pool/main/g/glibc/libc6_2.35-0ubuntu3_amd64.deb
+cc37cab5c60bcfe4bbf289a8002f369949a41ed46e8b51a0503a001099370c56 https://archive.ubuntu.com/ubuntu/pool/main/g/glibc/libc6-dev_2.35-0ubuntu3_amd64.deb
+1b2a93020593c9e94a25f750ce442da5a6e8ff48a20f52cec92dfc3fa35336d8 https://archive.ubuntu.com/ubuntu/pool/main/l/linux/linux-libc-dev_5.15.0-25.25_amd64.deb
+3fa566e9f861a08736cbc5a97562d9d6e4f0c00450fbeafcb6d7583423b04a98 https://archive.ubuntu.com/ubuntu/pool/main/libx/libxcrypt/libcrypt1_4.4.27-1_amd64.deb
+a79be2f6e45823dcc09e04d5e98c88ec88d07d5b8895d05b875a8ade8b345efa https://archive.ubuntu.com/ubuntu/pool/main/libx/libxcrypt/libcrypt-dev_4.4.27-1_amd64.deb
+027e5e6c748c9a826125df013284caa78ca04213aba1967cd8c8067165e58020 https://archive.ubuntu.com/ubuntu/pool/main/libx/libx11/libx11-6_1.7.5-1_amd64.deb
+4b06bfd5ad9409ade5dd873ddd732d1c1f90aa1581e545c432a60303b08e980e https://archive.ubuntu.com/ubuntu/pool/main/libx/libx11/libx11-dev_1.7.5-1_amd64.deb
+4e6d31af011c9e38fb8e5a5ae066671556d823dd4a8a912075e0fd3ae0aad0b4 https://archive.ubuntu.com/ubuntu/pool/main/libx/libx11/libx11-xcb1_1.7.5-1_amd64.deb
+5f68f2f174a1a51d3f2763eac7a7b431f5056f6393bce59cb12b69a8f31e6ddf https://archive.ubuntu.com/ubuntu/pool/main/libx/libx11/libx11-xcb-dev_1.7.5-1_amd64.deb
+9258f04136434e7a0ccd76041505421934284209693373cfa9c24acb3a641ec5 https://archive.ubuntu.com/ubuntu/pool/main/libx/libxcb/libxcb1_1.14-3ubuntu3_amd64.deb
+ca0c2bb04bd1e21a9087f03b28ff9f3aa8f77eb7294dc5be867bc9336c8bc9cc https://archive.ubuntu.com/ubuntu/pool/main/libx/libxcb/libxcb1-dev_1.14-3ubuntu3_amd64.deb
+6579673d0b32dfe1b8e6bd08418d5db4debd2c2290f5cb1cc52641742955a4e9 https://archive.ubuntu.com/ubuntu/pool/main/w/wayland/libwayland-client0_1.20.0-1_amd64.deb
+43bd3587601d8ab0cd05325905244d847394246d8446fce6dc15c1b45c3ae3b8 https://archive.ubuntu.com/ubuntu/pool/main/w/wayland/libwayland-dev_1.20.0-1_amd64.deb
+7cb2471a23ea50e197cec019d0596840b6ddd714e8deb75e427472e820e83548 https://archive.ubuntu.com/ubuntu/pool/main/x/xorgproto/x11proto-dev_2021.5-1_all.deb
