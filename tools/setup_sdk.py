@@ -51,7 +51,13 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     if not _run([sys.executable, str(PATCH_TOOL)], PROJECT_ROOT):
         return 1
-    if not _run(["cmake", "--preset", preset], SDK_ROOT):
+    configure = ["cmake", "--preset", preset]
+    # Linux: keeps clang on one GCC's headers instead of the newest installed. The SDK reads this
+    # only as a CMake variable (third_party/rexglue-sdk/CMakeLists.txt).
+    gcc_dir = os.environ.get("REXGLUE_GCC_INSTALL_DIR")
+    if gcc_dir and preset.startswith("linux"):
+        configure.append(f"-DREXGLUE_GCC_INSTALL_DIR={gcc_dir}")
+    if not _run(configure, SDK_ROOT):
         print("SDK configure failed.", file=sys.stderr)
         return 1
     if not _run(
