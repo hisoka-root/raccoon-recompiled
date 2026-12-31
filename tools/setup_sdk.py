@@ -57,6 +57,10 @@ def main(argv: list[str] | None = None) -> int:
     gcc_dir = os.environ.get("REXGLUE_GCC_INSTALL_DIR")
     if gcc_dir and preset.startswith("linux"):
         configure.append(f"-DREXGLUE_GCC_INSTALL_DIR={gcc_dir}")
+    # The SDK's Linux preset asks for "clang", which LLVM's Ubuntu packages only install with the
+    # version on the end.
+    if preset.startswith("linux"):
+        configure += ["-DCMAKE_C_COMPILER=clang-20", "-DCMAKE_CXX_COMPILER=clang++-20"]
     if not _run(configure, SDK_ROOT):
         print("SDK configure failed.", file=sys.stderr)
         return 1
