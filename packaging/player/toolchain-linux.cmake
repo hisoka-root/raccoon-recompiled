@@ -1,4 +1,4 @@
-# Compiles with the release's Clang against the libraries in ORC_SYSROOT: Ubuntu 22.04's C and
+# Compiles with the release's Clang against the libraries in ORC_SYSROOT: Ubuntu 24.04's C and
 # Linux files, downloaded by setup, and GCC 13's C++ library from the release. Nothing comes from
 # the PC's own /usr.
 set(CMAKE_TRY_COMPILE_PLATFORM_VARIABLES ORC_TOOLS_DIR ORC_SYSROOT)

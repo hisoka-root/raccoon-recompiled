@@ -69,7 +69,7 @@ Setup downloads about 600 MB of Microsoft's C++ and Windows libraries, under [Mi
 
 ## Installing on Linux (untested)
 
-The Linux release is one file, `RaccoonRecompiled-v<version>-Linux-x64.AppImage`. It needs a 64-bit PC with glibc 2.35 or newer (Ubuntu 22.04, SteamOS 3.5 or newer), a Vulkan-capable graphics driver and about 6 GB of free space. **Nobody has run the game on Linux yet**, so expect problems and please report them.
+The Linux release is one file, `RaccoonRecompiled-v<version>-Linux-x64.AppImage`. It needs a 64-bit PC with glibc 2.39 or newer (Ubuntu 24.04, Fedora 40 or newer; `ldd --version` shows yours), a Vulkan-capable graphics driver and about 6 GB of free space. **Nobody has run the game on Linux yet**, so expect problems and please report them.
 
 - **With RecompLauncher:** pick your game folder and let it set up.
 - **By hand:** make the file executable and start it from a terminal, so you can see setup's progress:

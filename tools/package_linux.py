@@ -3,7 +3,7 @@
 
 The release holds no game files and no code translated from them. Files are taken by name or
 from the SDK and tool installs, never from a game build, so nothing else gets in. Runs on
-Ubuntu 22.04, whose glibc is the oldest the release then supports.
+Ubuntu 24.04, whose glibc is the oldest the release then supports.
 """
 
 from __future__ import annotations
@@ -29,7 +29,7 @@ from tools.package_release import (
 )
 
 KIT = "build-kit"
-GLIBC = "2.35"  # Ubuntu 22.04, the system the release is built on.
+GLIBC = "2.39"  # Ubuntu 24.04, the system the release is built on.
 GCC = "13"
 TRIPLET = "x86_64-linux-gnu"
 BUILT_PROGRAM = "raccoon_recompiled"

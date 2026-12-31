@@ -88,11 +88,11 @@ jobs:
             --notes "No game files or game code are included: your PC builds the game from your own copy of the US Xbox 360 release. Windows x64, and Linux x64 where an AppImage is attached. Not affiliated with Capcom."
           exit $LASTEXITCODE
 
-  # The Linux release, built on Ubuntu 22.04 so that it runs on that system and newer ones.
+  # The Linux release, built on Ubuntu 24.04, so it needs that system's glibc or newer.
   linux:
     if: github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
-    container: ubuntu:22.04
+    container: ubuntu:24.04
     timeout-minutes: 180
     env:
       VERSION: ${{ inputs.version }}
@@ -105,7 +105,6 @@ jobs:
         run: |
           apt-get update
           apt-get install -y ca-certificates curl wget gnupg lsb-release software-properties-common
-          add-apt-repository -y ppa:ubuntu-toolchain-r/test
           wget -qO /tmp/llvm.sh https://apt.llvm.org/llvm.sh
           bash /tmp/llvm.sh 20
           apt-get install -y g++-13 libstdc++-13-dev build-essential git unzip zip xz-utils file \

@@ -38,6 +38,17 @@ foreach(package IN LISTS packages)
 endforeach()
 file(REMOVE_RECURSE "${downloads}")
 
+# Programs and linker scripts name /lib and /lib64. Ubuntu keeps some or all of those files under
+# /usr, so both names must lead to the same folder.
+foreach(folder lib lib64)
+    file(MAKE_DIRECTORY "${ORC_SYSROOT}/usr/${folder}")
+    if(EXISTS "${ORC_SYSROOT}/${folder}")
+        file(COPY "${ORC_SYSROOT}/${folder}/" DESTINATION "${ORC_SYSROOT}/usr/${folder}")
+        file(REMOVE_RECURSE "${ORC_SYSROOT}/${folder}")
+    endif()
+    file(CREATE_LINK "usr/${folder}" "${ORC_SYSROOT}/${folder}" SYMBOLIC)
+endforeach()
+
 # A link to "/lib/..." would leave the sysroot and point at the PC's own files.
 file(GLOB_RECURSE entries LIST_DIRECTORIES true "${ORC_SYSROOT}/*")
 foreach(entry IN LISTS entries)
