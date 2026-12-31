@@ -104,7 +104,9 @@ jobs:
       - name: Install the compiler and the SDK's libraries
         run: |
           apt-get update
-          apt-get install -y ca-certificates curl wget gnupg lsb-release software-properties-common
+          # Ubuntu's own Python: the one actions/setup-python downloads had no HTTPS in this container.
+          apt-get install -y ca-certificates curl wget gnupg lsb-release software-properties-common \
+            python3 python-is-python3
           wget -qO /tmp/llvm.sh https://apt.llvm.org/llvm.sh
           bash /tmp/llvm.sh 20
           apt-get install -y g++-13 libstdc++-13-dev build-essential git unzip zip xz-utils file \
@@ -120,9 +122,6 @@ jobs:
         run: |
           git config --global --add safe.directory '*'
           git -C third_party/rexglue-sdk fetch --depth=1 origin tag v0.15.0
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.13"
       - name: Fetch the pinned tools
         run: |
           python tools/fetch_release_tools.py out/tools --platform linux
