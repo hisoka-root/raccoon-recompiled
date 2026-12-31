@@ -44,7 +44,7 @@ index 6296a1ac..696145dd 100644
                "Controls CPU readback of render to texture resolve results",
                Allowed("none", "fast", "some", "full"));
 +  REX_SETTING(i32, readback_resolve_max_kb, 0,
-+              "Only read back resolves up to this many KiB, 0 for no limit (D3D12 only)",
++              "Only read back resolves up to this many KiB, 0 for no limit",
 +              Range{0, 1048576});
    REX_SETTING(bool, readback_memexport, true,
                "Enable CPU readback of shader memexport writes. Keeps guest memory coherent and "

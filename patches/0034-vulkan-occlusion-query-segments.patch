@@ -1,0 +1,233 @@
+# Count guest occlusion queries with host queries across submissions (Vulkan).
+# Why: the Vulkan side of patches/0031. Without it host queries switch off and every light gets
+# the fake sample count: heavy glare. Also asks for precise counts, which the glare is sized from.
+# Upstream: candidate, with patches/0031.
+
+diff --git a/src/gpu/xenos/vulkan/command_processor.cpp b/src/gpu/xenos/vulkan/command_processor.cpp
+--- a/src/gpu/xenos/vulkan/command_processor.cpp
++++ b/src/gpu/xenos/vulkan/command_processor.cpp
+@@ -649,21 +649,12 @@
+   bool is_end = is_end_via_z_pass || is_end_via_z_fail;
+ 
+   if (!is_end) {
+-    if (active_occlusion_query_.valid &&
+-        active_occlusion_query_.sample_count_address != sample_count_addr) {
+-      DisableHostOcclusionQueries();
+-      return write_fallback_result();
+-    }
+     if (!BeginGuestOcclusionQuery(sample_count_addr)) {
+       return write_fallback_result();
+     }
++    // The end report may use another address, so zero this one for the guest's subtraction.
++    WriteSampleCounts(*sample_counts, 0);
+     return true;
+-  }
+-
+-  if (!active_occlusion_query_.valid ||
+-      active_occlusion_query_.sample_count_address != sample_count_addr) {
+-    DisableHostOcclusionQueries();
+-    return write_fallback_result();
+   }
+ 
+   if (!EndGuestOcclusionQuery(sample_count_addr)) {
+@@ -4639,16 +4630,54 @@
+ #endif
+ 
+ void VulkanCommandProcessor::DisableHostOcclusionQueries() {
+-  if (active_occlusion_query_.valid && occlusion_query_pool_ != VK_NULL_HANDLE) {
+-    if (BeginSubmission(true)) {
+-      deferred_command_buffer_.CmdVkEndQuery(occlusion_query_pool_,
+-                                             active_occlusion_query_.host_index);
+-      EndSubmission(false);
+-    }
++  if (active_occlusion_query_.host_open && BeginSubmission(true)) {
++    CloseOcclusionQuerySegment();
++    EndSubmission(false);
+   }
+   active_occlusion_query_ = {};
+   occlusion_query_cursor_ = 0;
+   occlusion_query_resources_available_ = false;
++}
++
++bool VulkanCommandProcessor::OpenOcclusionQuerySegment() {
++  // A query the guest never ends would otherwise collect a segment per submission forever.
++  constexpr size_t kMaxSegments = 64;
++  if (active_occlusion_query_.host_open || occlusion_query_pool_ == VK_NULL_HANDLE) {
++    return false;
++  }
++  if (active_occlusion_query_.segments.size() >= kMaxSegments) {
++    REXGPU_WARN("VulkanCommandProcessor: Occlusion query never ended, abandoning it");
++    active_occlusion_query_ = {};
++    return false;
++  }
++  u32 host_index = 0;
++  if (!AcquireOcclusionQueryIndex(host_index)) {
++    return false;
++  }
++  // Begun outside a render pass, so it may cover several, and must be ended outside one too.
++  EndRenderPass();
++  // Without the precise flag the count may only say whether anything passed.
++  const VkQueryControlFlags flags =
++      GetVulkanDevice()->GetProperties().occlusionQueryPrecise ? VK_QUERY_CONTROL_PRECISE_BIT : 0;
++  deferred_command_buffer_.CmdVkResetQueryPool(occlusion_query_pool_, host_index, 1);
++  deferred_command_buffer_.CmdVkBeginQuery(occlusion_query_pool_, host_index, flags);
++  active_occlusion_query_.host_index = host_index;
++  active_occlusion_query_.host_open = true;
++  return true;
++}
++
++void VulkanCommandProcessor::CloseOcclusionQuerySegment() {
++  if (!active_occlusion_query_.host_open || occlusion_query_pool_ == VK_NULL_HANDLE) {
++    return;
++  }
++  const u32 host_index = active_occlusion_query_.host_index;
++  EndRenderPass();
++  deferred_command_buffer_.CmdVkEndQuery(occlusion_query_pool_, host_index);
++  deferred_command_buffer_.CmdVkCopyQueryPoolResults(
++      occlusion_query_pool_, host_index, 1, occlusion_query_readback_buffer_,
++      sizeof(u64) * host_index, sizeof(u64), VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT);
++  active_occlusion_query_.segments.push_back(host_index);
++  active_occlusion_query_.host_open = false;
+ }
+ 
+ bool VulkanCommandProcessor::BeginGuestOcclusionQuery(u32 sample_count_address) {
+@@ -4657,52 +4686,41 @@
+     return false;
+   }
+   if (active_occlusion_query_.valid) {
+-    REXGPU_WARN(
+-        "VulkanCommandProcessor: Occlusion query begin issued while another query is active");
+-    DisableHostOcclusionQueries();
+-    return false;
+-  }
+-
+-  u32 host_index = 0;
+-  if (!AcquireOcclusionQueryIndex(host_index)) {
+-    return false;
+-  }
++    if (occlusion_query_log_count_ < 32) {
++      ++occlusion_query_log_count_;
++      REXGPU_INFO("Occlusion query restarted while active, old=0x{:08X} new=0x{:08X}",
++                  active_occlusion_query_.sample_count_address, sample_count_address);
++    }
++    if (active_occlusion_query_.host_open && BeginSubmission(true)) {
++      CloseOcclusionQuerySegment();
++    }
++    active_occlusion_query_ = {};
++  }
++
+   if (!BeginSubmission(true)) {
+     return false;
+   }
+-
+-  EndRenderPass();
+-
+-  DeferredCommandBuffer& command_buffer = GetDeferredCommandBuffer();
+-  command_buffer.CmdVkResetQueryPool(occlusion_query_pool_, host_index, 1);
+-  command_buffer.CmdVkBeginQuery(occlusion_query_pool_, host_index, 0);
+   active_occlusion_query_.sample_count_address = sample_count_address;
+-  active_occlusion_query_.host_index = host_index;
+   active_occlusion_query_.valid = true;
++  if (!OpenOcclusionQuerySegment()) {
++    active_occlusion_query_ = {};
++    return false;
++  }
+   return true;
+ }
+ 
+ bool VulkanCommandProcessor::EndGuestOcclusionQuery(u32 sample_count_address) {
+   if (!GetXenosSettings().occlusion_query_enable.Get() || !occlusion_query_resources_available_ ||
+-      !active_occlusion_query_.valid || occlusion_query_pool_ == VK_NULL_HANDLE ||
+-      occlusion_query_readback_mapping_ == nullptr) {
++      !active_occlusion_query_.valid || occlusion_query_readback_mapping_ == nullptr) {
+     return false;
+   }
+-
+-  u32 host_index = active_occlusion_query_.host_index;
+-  active_occlusion_query_ = {};
+ 
+   if (!BeginSubmission(true)) {
+     return false;
+   }
+-
+-  EndRenderPass();
+-
+-  DeferredCommandBuffer& command_buffer = GetDeferredCommandBuffer();
+-  command_buffer.CmdVkEndQuery(occlusion_query_pool_, host_index);
+-  command_buffer.CmdVkCopyQueryPoolResults(
+-      occlusion_query_pool_, host_index, 1, occlusion_query_readback_buffer_,
+-      sizeof(u64) * host_index, sizeof(u64), VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT);
++  CloseOcclusionQuerySegment();
++  const ActiveOcclusionQuery query = std::move(active_occlusion_query_);
++  active_occlusion_query_ = {};
+ 
+   if (!EndSubmission(false)) {
+     return false;
+@@ -4728,8 +4746,17 @@
+   }
+ 
+   const u64* results = reinterpret_cast<const u64*>(occlusion_query_readback_mapping_);
+-  u64 samples = NormalizeOcclusionSamples(results[host_index]);
++  u64 samples = 0;
++  for (u32 host_index : query.segments) {
++    samples += results[host_index];
++  }
++  samples = NormalizeOcclusionSamples(samples);
+   WriteGuestOcclusionResult(sample_count_address, samples);
++  if (occlusion_query_log_count_ < 32 && (samples != 0 || occlusion_query_log_count_ < 8)) {
++    ++occlusion_query_log_count_;
++    REXGPU_INFO("Occlusion query begin=0x{:08X} end=0x{:08X} segments={} samples={}",
++                query.sample_count_address, sample_count_address, query.segments.size(), samples);
++  }
+   return true;
+ }
+ 
+@@ -4997,6 +5024,10 @@
+     primitive_processor_->BeginSubmission();
+ 
+     texture_cache_->BeginSubmission(GetCurrentSubmission());
++
++    if (active_occlusion_query_.valid) {
++      OpenOcclusionQuerySegment();
++    }
+   }
+ 
+   if (is_opening_frame) {
+@@ -5135,11 +5166,8 @@
+   if (submission_open_) {
+     REX_ASSERT(!scratch_buffer_used_);
+ 
+-    if (active_occlusion_query_.valid && occlusion_query_pool_ != VK_NULL_HANDLE) {
+-      deferred_command_buffer_.CmdVkEndQuery(occlusion_query_pool_,
+-                                             active_occlusion_query_.host_index);
+-      active_occlusion_query_ = {};
+-    }
++    // The guest query stays active and continues in the next submission.
++    CloseOcclusionQuerySegment();
+ 
+     EndRenderPass();
+ 
+diff --git a/src/gpu/xenos/vulkan/command_processor.h b/src/gpu/xenos/vulkan/command_processor.h
+--- a/src/gpu/xenos/vulkan/command_processor.h
++++ b/src/gpu/xenos/vulkan/command_processor.h
+@@ -472,6 +472,9 @@
+   bool BeginGuestOcclusionQuery(u32 sample_count_address);
+   bool EndGuestOcclusionQuery(u32 sample_count_address);
+   void DisableHostOcclusionQueries();
++  // A Vulkan query cannot span command buffers, so one guest query is a sum of host segments.
++  bool OpenOcclusionQuerySegment();
++  void CloseOcclusionQuerySegment();
+   u64 NormalizeOcclusionSamples(u64 samples) const;
+   void WriteGuestOcclusionResult(u32 sample_count_address, u64 samples);
+   struct ReadbackBuffer {
+@@ -733,7 +736,10 @@
+     u32 sample_count_address = 0;
+     u32 host_index = UINT32_MAX;
+     bool valid = false;
++    bool host_open = false;
++    std::vector<u32> segments;
+   } active_occlusion_query_;
++  u32 occlusion_query_log_count_ = 0;
+   std::unordered_map<u64, ReadbackBuffer> readback_buffers_;
+   std::unordered_map<u64, ReadbackBuffer> memexport_readback_buffers_;
+ 
