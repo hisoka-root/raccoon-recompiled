@@ -87,3 +87,40 @@ jobs:
             --draft --target $env:GITHUB_SHA --title "Raccoon Recompiled v$env:VERSION" `
             --notes "No game files or game code are included: your PC builds the game from your own copy of the US Xbox 360 release. Windows x64. Not affiliated with Capcom."
           exit $LASTEXITCODE
+
+  # Checks that the patched SDK compiles on Linux. It publishes nothing and the Windows release does
+  # not wait for it.
+  linux-sdk:
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      # The compiler and packages the SDK's own Linux build uses
+      # (third_party/rexglue-sdk/.github/actions/setup-toolchain/action.yml).
+      - name: Install the toolchain
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y wget gnupg lsb-release
+          wget https://apt.llvm.org/llvm.sh
+          chmod +x llvm.sh
+          sudo ./llvm.sh 20
+          sudo apt-get install -y clang-20 lld-20 g++-13 libstdc++-13-dev \
+            cmake ninja-build build-essential git curl unzip zip autoconf python3-venv xz-utils \
+            libgtk-3-dev libx11-xcb-dev libxss-dev \
+            libwayland-dev libwayland-bin wayland-protocols libxkbcommon-dev libdecor-0-dev \
+            libasound2-dev libpulse-dev libpipewire-0.3-dev
+          sudo update-alternatives --install /usr/bin/clang clang /usr/bin/clang-20 200
+          sudo update-alternatives --install /usr/bin/clang++ clang++ /usr/bin/clang++-20 200
+          echo "REXGLUE_GCC_INSTALL_DIR=/usr/lib/gcc/$(g++-13 -dumpmachine)/13" >> "$GITHUB_ENV"
+      - name: Build the patched SDK
+        run: python tools/setup_sdk.py --config Release
