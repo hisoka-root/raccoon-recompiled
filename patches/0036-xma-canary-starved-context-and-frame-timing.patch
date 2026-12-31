@@ -1,0 +1,109 @@
+# XMA: close starved contexts and play each decoded frame at once.
+# Why: players lost music, weapons and dialogue that popped back in. Contexts with no input kept
+# being kicked, and the one-frame carry delay never wrote the end of a stream. Also drops the rest
+# of a frame when the title moves the read offset. All three follow Xenia Canary's
+# src/xenia/apu/xma_context_new.cc (BSD 3-Clause, Copyright (c) 2015, Ben Vanik and the Xenia
+# developers); written for this SDK. The three were tested together, not one at a time.
+# Upstream: worth reporting on issue #771.
+
+diff --git a/src/kernel/xma/context.cpp b/src/kernel/xma/context.cpp
+index 04b35cbe..55be4a62 100644
+--- a/src/kernel/xma/context.cpp
++++ b/src/kernel/xma/context.cpp
+@@ -114,6 +114,11 @@ bool XMAContext::Work() {
+     return true;
+   }
+ 
++  // The title moved the input read offset, so what is left of the last frame no longer follows.
++  if (data.input_buffer_read_offset != last_stored_read_offset_) {
++    current_frame_remaining_subframes_ = 0;
++  }
++
+   memory::RingBuffer output_rb = PrepareOutputRingBuffer(&data);
+ 
+   if (data.IsConsumeOnlyContext()) {
+@@ -151,6 +156,15 @@ bool XMAContext::Work() {
+     data.output_buffer_valid = 0;
+   }
+ 
++  // A context that started without input gets its output closed at the title's read offset.
++  if (!initial_data.IsAnyInputBufferValid()) {
++    data.output_buffer_write_offset = initial_data.output_buffer_write_offset;
++    if (data.output_buffer_write_offset != data.output_buffer_read_offset) {
++      data.output_buffer_write_offset = data.output_buffer_read_offset;
++      data.output_buffer_valid = 0;
++    }
++  }
++
+   StoreContextMerged(data, initial_data, context_ptr);
+   return true;
+ }
+@@ -260,6 +274,7 @@ void XMAContext::ResetDecoderState() {
+   current_frame_remaining_subframes_ = 0;
+   loop_frame_output_limit_ = 0;
+   loop_start_skip_pending_ = false;
++  last_stored_read_offset_ = ~u32{0};
+ }
+ 
+ void XMAContext::Disable() {
+@@ -472,6 +487,7 @@ void XMAContext::StoreContextMerged(const XMA_CONTEXT_DATA& data,
+   fresh.input_buffer_read_offset = data.input_buffer_read_offset;
+   fresh.error_status = data.error_status;
+   fresh.current_buffer = data.current_buffer;
++  last_stored_read_offset_ = data.input_buffer_read_offset;
+ 
+   fresh.Store(context_ptr);
+ }
+@@ -725,29 +741,18 @@ void XMAContext::Decode(XMA_CONTEXT_DATA* data) {
+     ConvertFrame(reinterpret_cast<const u8**>(&av_frame_->data), static_cast<bool>(data->is_stereo),
+                  decoded_frame_.data());
+ 
+-    const size_t pad_bytes = kDecoderStartPadding * kBytesPerSample << data->is_stereo;
+-    const size_t carry_bytes = (kBytesPerFrameChannel << data->is_stereo) - pad_bytes;
+-
+-    const u8 decoded_output_limit =
++    // Play the decoded frame now. Holding it back to pair it with the next one loses the end of
++    // a stream, which is most of a short sound.
++    raw_frame_ = decoded_frame_;
++    current_frame_remaining_subframes_ = 4 << data->is_stereo;
++    loop_frame_output_limit_ =
+         is_loop_end_frame ? static_cast<u8>((data->loop_subframe_end + 1) << data->is_stereo) : 0;
+-    const u8 decoded_start_skip =
+-        loop_start_skip_pending_ ? static_cast<u8>(data->loop_subframe_skip << data->is_stereo) : 0;
+-    loop_start_skip_pending_ = false;
+-
+-    if (carry_valid_) {
+-      std::memcpy(raw_frame_.data(), carry_frame_.data(), carry_bytes);
+-      std::memcpy(raw_frame_.data() + carry_bytes, decoded_frame_.data(), pad_bytes);
+-
+-      current_frame_remaining_subframes_ = 4 << data->is_stereo;
+-      loop_frame_output_limit_ = pending_output_limit_;
+-      current_frame_remaining_subframes_ -=
+-          std::min(pending_start_skip_, current_frame_remaining_subframes_);
++    if (loop_start_skip_pending_) {
++      current_frame_remaining_subframes_ -= std::min(
++          static_cast<u8>(data->loop_subframe_skip << data->is_stereo),
++          current_frame_remaining_subframes_);
++      loop_start_skip_pending_ = false;
+     }
+-
+-    std::memcpy(carry_frame_.data(), decoded_frame_.data() + pad_bytes, carry_bytes);
+-    carry_valid_ = true;
+-    pending_output_limit_ = decoded_output_limit;
+-    pending_start_skip_ = decoded_start_skip;
+   } else {
+     // A skipped frame breaks adjacency, so the carry is discarded.
+     carry_valid_ = false;
+diff --git a/src/kernel/xma/context.h b/src/kernel/xma/context.h
+index e5e0fe56..c90f6381 100644
+--- a/src/kernel/xma/context.h
++++ b/src/kernel/xma/context.h
+@@ -327,6 +327,8 @@ class XMAContext {
+    */
+   u8 pending_output_limit_ = 0;
+   u8 pending_start_skip_ = 0;
++  // The input read offset last written to the context; a different one means the title moved it.
++  u32 last_stored_read_offset_ = ~u32{0};
+ };
+ 
+ }  // namespace rex::kernel
