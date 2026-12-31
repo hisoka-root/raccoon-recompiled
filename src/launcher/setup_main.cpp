@@ -211,7 +211,7 @@ int Run(const std::vector<std::wstring>& command, const fs::path& folder,
 }
 
 // The build sees the release's own tools and Windows, not whatever else this PC has.
-void IsolateEnvironment(const fs::path& kit) {
+void IsolateEnvironment(const fs::path& kit, const fs::path& libraries) {
   std::array<wchar_t, MAX_PATH> windows{};
   GetWindowsDirectoryW(windows.data(), static_cast<UINT>(windows.size()));
   const std::wstring path = (kit / "tools" / "llvm" / "bin").native() + L";" +
@@ -225,6 +225,9 @@ void IsolateEnvironment(const fs::path& kit) {
                               L"CMAKE_PREFIX_PATH", L"CMAKE_GENERATOR", L"CMAKE_TOOLCHAIN_FILE"}) {
     SetEnvironmentVariableW(name, nullptr);
   }
+  // With LIB unset the linker searches for an installed Visual Studio, so a PC that has one would
+  // build from different libraries than a PC without.
+  SetEnvironmentVariableW(L"LIB", libraries.c_str());
 }
 
 struct Install {
@@ -350,7 +353,7 @@ int Prepare(const Install& install, const fs::path& game_root, bool license_acce
   if (error) {
     return Fail("Could not clear the work folder. Close the game and run setup again.");
   }
-  IsolateEnvironment(kit);
+  IsolateEnvironment(kit, install.libraries());
 
   if (!DownloadLibraries(install, log)) {
     return Fail("Downloading Microsoft's libraries failed. Check your connection and try again. "

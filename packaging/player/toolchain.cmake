@@ -2,6 +2,9 @@
 # whether or not Visual Studio is installed.
 set(CMAKE_TRY_COMPILE_PLATFORM_VARIABLES ORC_TOOLS_DIR ORC_MS_ROOT)
 
+# CMake's compiler checks build Debug by default, and setup downloads only the release libraries.
+set(CMAKE_TRY_COMPILE_CONFIGURATION Release)
+
 set(CMAKE_SYSTEM_PROCESSOR AMD64)
 set(CMAKE_C_COMPILER "${ORC_TOOLS_DIR}/llvm/bin/clang.exe")
 set(CMAKE_CXX_COMPILER "${ORC_TOOLS_DIR}/llvm/bin/clang++.exe")

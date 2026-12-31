@@ -20,7 +20,7 @@ CLEARED = ("INCLUDE", "LIB", "LIBPATH", "CL", "_CL_", "LINK", "_LINK_", "CC", "C
            "CMAKE_TOOLCHAIN_FILE")
 
 
-def check_environment(kit: Path, base: dict[str, str]) -> dict[str, str]:
+def check_environment(kit: Path, microsoft: Path, base: dict[str, str]) -> dict[str, str]:
     """The environment setup gives its build, plus the SDK's libraries so the result can run."""
     environment = {
         name: value for name, value in base.items()
@@ -31,6 +31,8 @@ def check_environment(kit: Path, base: dict[str, str]) -> dict[str, str]:
                kit / "tools" / "ninja", kit / "runtime", kit / "sdk" / "bin",
                windows / "System32", windows)
     environment["PATH"] = os.pathsep.join(str(folder) for folder in folders)
+    # Stops the linker searching for an installed Visual Studio, as setup does.
+    environment["LIB"] = str(microsoft)
     return environment
 
 
@@ -40,7 +42,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("microsoft", type=Path, help="the folder setup downloads libraries into")
     args = parser.parse_args(argv)
     kit, microsoft = args.kit.resolve(), args.microsoft.resolve()
-    environment = check_environment(kit, dict(os.environ))
+    environment = check_environment(kit, microsoft, dict(os.environ))
     cmake = str(kit / "tools" / "cmake" / "bin" / "cmake.exe")
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as build:
         commands = [

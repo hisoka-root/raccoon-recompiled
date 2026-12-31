@@ -2,6 +2,7 @@
 
 ## 0.1.3
 
+- Fixed setup failing with "Setting up the compiler failed" on PCs without Visual Studio.
 - Faster updates: setup now rebuilds the game only when something that goes into it has changed. Updating to 0.1.3 itself still rebuilds once.
 
 ## 0.1.2
