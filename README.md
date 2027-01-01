@@ -1,5 +1,12 @@
 # Raccoon Recompiled
 
+[![Latest release](https://img.shields.io/github/v/release/hisoka-root/raccoon-recompiled)](https://github.com/hisoka-root/raccoon-recompiled/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/hisoka-root/raccoon-recompiled/total)](https://github.com/hisoka-root/raccoon-recompiled/releases)
+![Platforms: Windows and Linux (untested)](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20(untested)-blue)
+[![License](https://img.shields.io/github/license/hisoka-root/raccoon-recompiled)](LICENSE)
+
+<a href="https://recomplauncher.com"><img src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" alt="Get it on RecompLauncher" height="48"></a>
+
 An unofficial, fan-made native PC static recompilation of the US Xbox 360 release of *Resident Evil: Operation Raccoon City*, built on the [ReXGlue SDK](https://github.com/rexglue/rexglue-sdk) v0.15.0. The aims are preservation and, later, improvements such as higher frame rates.
 
 **60 fps (experimental):** off by default. Turn it on in RecompLauncher's settings, or start `raccoon_recompiled.exe --gpu.vblank_rate=120`. A short play test ran well; the full campaign has not been checked at 60 fps.
