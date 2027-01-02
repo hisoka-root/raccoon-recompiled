@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Smoother play, mainly at 60 fps: the game now waits for the graphics card much less often.
 - Upscaling and Sharpening setting in RecompLauncher: AMD FSR 1 or CAS sharpening, for a crisper picture than the original smoothing. Direct3D 12 only; off by default. Updating rebuilds the game once.
 
 ## 0.1.5

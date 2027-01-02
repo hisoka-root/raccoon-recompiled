@@ -133,7 +133,7 @@ class RaccoonRecompiledApp : public rex::app::TitleApp {
       return result;
     }
     if (auto result = settings.SetText(rex::SettingLayer::kTitle,
-                                       "gpu.xenos.readback_resolve_max_kb", "512");
+                                       "gpu.xenos.readback_resolve_max_kb", "64");
         !result) {
       return result;
     }
