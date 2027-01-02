@@ -62,6 +62,17 @@
       ]
     },
     {
+      "id": "vsync",
+      "label": "VSync",
+      "help": "Off can feel more responsive but may tear. The frame rate stays as chosen above.",
+      "group": "Graphics",
+      "in": "args",
+      "choices": [
+        { "label": "On", "args": [] },
+        { "label": "Off", "args": ["--gpu.present_vsync=false"] }
+      ]
+    },
+    {
       "id": "resolution",
       "label": "Internal Resolution",
       "help": "Sharper picture, at the cost of more work for your graphics card.",

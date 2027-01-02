@@ -1,0 +1,80 @@
+# Add gpu.present_vsync: show frames without waiting for the display, keeping guest timing.
+# Why: gpu.vsync=false also runs the guest vertical blank at 1000 Hz and ignores vblank_rate,
+# which unties this title's frame rate and timing. Default true keeps SDK behaviour.
+# Upstream: candidate.
+
+diff --git a/include/rex/gpu/graphics_system.h b/include/rex/gpu/graphics_system.h
+index 47adebb0..00362ccd 100644
+--- a/include/rex/gpu/graphics_system.h
++++ b/include/rex/gpu/graphics_system.h
+@@ -37,6 +37,9 @@ class REX_GPU_API GraphicsSettings final : public SettingOwner {
+       "elsewhere",
+       kInitOnly);
+   REX_SETTING(bool, vsync, true, "Wait for vertical blank when presenting");
++  REX_SETTING(bool, present_vsync, true,
++              "Wait for the display when showing a frame. Off may tear. Unlike vsync, leaves the "
++              "title's vertical blank timing alone");
+   REX_SETTING(f64, frame_limit, 0.0, "Most presents per second, 0 for no limit",
+               Range{0.0, 1000.0});
+   REX_SETTING(f64, vblank_rate, 0.0,
+diff --git a/src/gpu/xenos/host/presenter.cpp b/src/gpu/xenos/host/presenter.cpp
+index b048f851..502ae084 100644
+--- a/src/gpu/xenos/host/presenter.cpp
++++ b/src/gpu/xenos/host/presenter.cpp
+@@ -173,7 +173,7 @@ void Presenter::PaintFromUIThread(bool force_paint) {
+       SetPaintModeFromUIThread(PaintMode::kUIThreadOnRequest);
+     }
+     if (surface_paint_connection_state_ == SurfacePaintConnectionState::kConnectedPaintable &&
+-        IsPaintConnectionVsyncStale(surface_paint_connection_vsync_, driver_.IsVSyncEnabled())) {
++        IsPaintConnectionVsyncStale(surface_paint_connection_vsync_, driver_.IsPresentVSyncEnabled())) {
+       surface_paint_connection_state_ = SurfacePaintConnectionState::kConnectedOutdated;
+     }
+     if (surface_paint_connection_state_ == SurfacePaintConnectionState::kConnectedOutdated) {
+@@ -611,7 +611,7 @@ void Presenter::UpdateSurfacePaintConnectionFromUIThread(bool* repaint_needed_ou
+     } else {
+       bool is_reconnect = IsConnectedSurfacePaintConnectionState(surface_paint_connection_state_);
+       bool is_vsync_implicit = false;
+-      surface_paint_connection_vsync_ = driver_.IsVSyncEnabled();
++      surface_paint_connection_vsync_ = driver_.IsPresentVSyncEnabled();
+       SurfacePaintConnectResult connect_result = ConnectOrReconnectPaintingToSurfaceFromUIThread(
+           *surface_, surface_width, surface_height,
+           surface_paint_connection_state_ == SurfacePaintConnectionState::kConnectedPaintable,
+@@ -726,7 +726,7 @@ bool Presenter::IsSurfaceOnMonitorFromUIThread() const {
+ Presenter::PaintResult Presenter::PaintAndPresent(bool execute_ui_drawers) {
+   REX_ASSERT(!(execute_ui_drawers && !is_in_ui_thread_paint_));
+   REX_ASSERT(surface_paint_connection_state_ == SurfacePaintConnectionState::kConnectedPaintable);
+-  if (IsPaintConnectionVsyncStale(surface_paint_connection_vsync_, driver_.IsVSyncEnabled())) {
++  if (IsPaintConnectionVsyncStale(surface_paint_connection_vsync_, driver_.IsPresentVSyncEnabled())) {
+     surface_paint_connection_state_ = SurfacePaintConnectionState::kConnectedOutdated;
+     return PaintResult::kNotPresentedConnectionOutdated;
+   }
+diff --git a/src/gpu/xenos/xenos_graphics_driver_base.cpp b/src/gpu/xenos/xenos_graphics_driver_base.cpp
+index 0a70a47c..90115884 100644
+--- a/src/gpu/xenos/xenos_graphics_driver_base.cpp
++++ b/src/gpu/xenos/xenos_graphics_driver_base.cpp
+@@ -117,6 +117,11 @@ bool XenosGraphicsDriverBase::IsVSyncEnabled() const {
+   return graphics_settings_ != nullptr ? graphics_settings_->vsync.Get() : true;
+ }
+ 
++bool XenosGraphicsDriverBase::IsPresentVSyncEnabled() const {
++  return IsVSyncEnabled() &&
++         (graphics_settings_ == nullptr || graphics_settings_->present_vsync.Get());
++}
++
+ u32 XenosGraphicsDriverBase::GetResolutionScaleX() const {
+   return static_cast<u32>(std::max<i32>(
+       1, graphics_settings_ != nullptr ? graphics_settings_->resolution_scale_x.Get() : 1));
+diff --git a/src/gpu/xenos/xenos_graphics_driver_base.h b/src/gpu/xenos/xenos_graphics_driver_base.h
+index 4892b3eb..534872d2 100644
+--- a/src/gpu/xenos/xenos_graphics_driver_base.h
++++ b/src/gpu/xenos/xenos_graphics_driver_base.h
+@@ -112,6 +112,9 @@ class REX_GPU_XENOS_API XenosGraphicsDriverBase : public IXenosGraphicsDriver,
+    */
+   bool IsVSyncEnabled() const;
+ 
++  /** True when showing a frame waits for the display refresh. Needs vsync and present_vsync. */
++  bool IsPresentVSyncEnabled() const;
++
+   /**
+    * Reads gpu.resolution_scale_x.
+    *

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- VSync setting in RecompLauncher. Turning it off does not change the game's speed or frame rate.
 - Smoother play, mainly at 60 fps: the game now waits for the graphics card much less often.
 - Upscaling and Sharpening setting in RecompLauncher: AMD FSR 1 or CAS sharpening, for a crisper picture than the original smoothing. Works with both graphics backends, has a Sharpness setting, and is off by default. Updating rebuilds the game once.
 
