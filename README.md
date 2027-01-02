@@ -115,9 +115,10 @@ Every player needs the same version of this project and the same downloadable co
 
 ### One player runs the server
 
-The server is [Xenia-WebServices](https://github.com/AdrianCassar/Xenia-WebServices), a separate MIT-licensed project. It needs Node.js and MongoDB on that PC; follow the setup steps in its README, then leave it running while you play. It listens on TCP port 36000.
+One player provides the server. There are two to choose from:
 
-It has no passwords. Only let people you trust reach it: use your home network or a private VPN between friends, and do not open it to the whole internet.
+- **[recomp-lobby](https://github.com/hisoka-root/recomp-lobby)**, a small server made for this. It runs with `node local.js` (only Node.js needed), or on a free Cloudflare account so that no PC has to keep it running; see its README. The address ends in a group code that you make up, such as `192.168.1.20:36000/your-group-code`. Anyone who knows the code can see the host's IP address and remove your lobbies. The Cloudflare setup has not been tried yet.
+- **[Xenia-WebServices](https://github.com/AdrianCassar/Xenia-WebServices)**, a separate MIT-licensed project. It needs Node.js and MongoDB, and listens on TCP port 36000. It has no passwords: use your home network or a private VPN between friends, and do not open it to the whole internet.
 
 ### Every player, including the one running the server
 
@@ -125,7 +126,7 @@ It has no passwords. Only let people you trust reach it: use your home network o
    - **RecompLauncher:** set **Online Play** to **On**.
    - **By hand:** start the game with `--netplay.server=file`.
 2. Start the game once and close it. This creates `netplay\server.txt`.
-3. Open that file (**Open Multiplayer Folder** in RecompLauncher, otherwise `user\netplay` beside the program) and add the server's address on its own line, for example `192.168.1.20:36000`. The player running the server uses their own network or VPN address here too, not `127.0.0.1`, or others cannot reach their game.
+3. Open that file (**Open Multiplayer Folder** in RecompLauncher, otherwise `user\netplay` beside the program) and add the server's address on its own line, for example `192.168.1.20:36000/your-group-code` or `https://recomp-lobby.yourname.workers.dev/your-group-code`. On a VPN with a server on the internet, add a second line with this PC's VPN address, such as `address=100.64.0.2`. The player running the server uses their own network or VPN address here too, not `127.0.0.1`, or others cannot reach their game.
 4. Start the server, then the game, and use the game's own online menus.
 
 Players connect to each other directly. Windows may ask you to let the game through the firewall, and the game uses UDP ports 1000 and 1001. A home network or a private VPN avoids setting up your router. If the game picks the wrong network adapter, add `--netplay.address=<your address>`.

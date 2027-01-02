@@ -535,7 +535,7 @@ new file mode 100644
 +class NetplaySettings final : public SettingOwner {
 + public:
 +  REX_SETTING(std::string, server, "",
-+              "Experimental online play: host:port of an Xenia-WebServices server, or file to read it "
++              "Experimental online play: [https://]host[:port][/code] of a server, or file to read it "
 +              "from netplay/server.txt in the user data folder. Empty is offline",
 +              kInitOnly);
 +  REX_SETTING(std::string, address, "",
@@ -585,7 +585,7 @@ diff --git a/src/xam/netplay.cpp b/src/xam/netplay.cpp
 new file mode 100644
 --- /dev/null
 +++ b/src/xam/netplay.cpp
-@@ -0,0 +1,778 @@
+@@ -0,0 +1,826 @@
 +// Online play through an Xenia-WebServices server. Off unless netplay.server is set. Windows only.
 +// Session handling adapted from AdrianCassar/xenia-canary (netplay), BSD 3-Clause,
 +// Copyright (c) 2015 Ben Vanik and the Xenia netplay authors.
@@ -657,8 +657,13 @@ new file mode 100644
 +const NetplaySettings* g_netplay_settings = nullptr;
 +
 +constexpr char kServerFileHelp[] =
-+    "# Put the multiplayer server's address on its own line below, as address:port.\n"
-+    "# Example: 192.168.1.20:36000\n";
++    "# Put the multiplayer server's address on its own line below.\n"
++    "# Examples: 192.168.1.20:36000/your-group-code\n"
++    "#           https://recomp-lobby.example.workers.dev/your-group-code\n"
++    "# On a VPN, also add a line with this PC's VPN address: address=100.64.0.2\n";
++
++// The address= line of server.txt, empty without one.
++std::string g_file_address;
 +
 +// The first line of netplay/server.txt that is not a comment. Writes the file when it is missing.
 +std::string ServerFromFile() {
@@ -669,11 +674,17 @@ new file mode 100644
 +  std::string found;
 +  if (FILE* file = std::fopen(path.c_str(), "r")) {
 +    char line[256];
-+    while (found.empty() && std::fgets(line, sizeof(line), file)) {
++    while (std::fgets(line, sizeof(line), file)) {
++      std::string value;
 +      for (const char* c = line; *c && *c != '#'; ++c) {
 +        if (!std::isspace(static_cast<unsigned char>(*c))) {
-+          found += *c;
++          value += *c;
 +        }
++      }
++      if (value.starts_with("address=")) {
++        g_file_address = value.substr(8);
++      } else if (found.empty()) {
++        found = value;
 +      }
 +    }
 +    std::fclose(file);
@@ -697,6 +708,43 @@ new file mode 100644
 +  return server;
 +}
 +
++// [http://|https://]host[:port][/group-code]. Without a scheme it is plain HTTP on port 36000.
++struct Endpoint {
++  bool secure = false;
++  std::string host;
++  int port = 36000;
++  std::string prefix;  // put before every request path
++};
++const Endpoint& Target() {
++  static const Endpoint target = [] {
++    Endpoint found;
++    std::string rest = Server();
++    if (rest.starts_with("https://")) {
++      found.secure = true;
++      found.port = 443;
++      rest.erase(0, 8);
++    } else if (rest.starts_with("http://")) {
++      found.port = 80;
++      rest.erase(0, 7);
++    }
++    const size_t slash = rest.find('/');
++    if (slash != std::string::npos) {
++      found.prefix = rest.substr(slash);
++      rest.erase(slash);
++      while (found.prefix.ends_with('/')) {
++        found.prefix.pop_back();
++      }
++    }
++    const size_t colon = rest.find(':');
++    found.host = rest.substr(0, colon);
++    if (colon != std::string::npos) {
++      found.port = std::atoi(rest.c_str() + colon + 1);
++    }
++    return found;
++  }();
++  return target;
++}
++
 +// The address of the interface that reaches the server, zero when it cannot be told.
 +u32 RoutedAddress() {
 +  static const u32 address = [] {
@@ -706,10 +754,8 @@ new file mode 100644
 +    if (WSAStartup(MAKEWORD(2, 2), &data)) {
 +      return found;
 +    }
-+    const std::string& server = Server();
-+    const size_t colon = server.find(':');
-+    const std::string host = server.substr(0, colon);
-+    const std::string port = colon == std::string::npos ? "36000" : server.substr(colon + 1);
++    const std::string& host = Target().host;
++    const std::string port = std::to_string(Target().port);
 +    addrinfo hints = {};
 +    hints.ai_family = AF_INET;
 +    hints.ai_socktype = SOCK_DGRAM;
@@ -742,8 +788,11 @@ new file mode 100644
 +u32 NamedAddress() {
 +  static const u32 address = [] {
 +    unsigned a = 0, b = 0, c = 0, d = 0;
-+    const std::string text =
-+        g_netplay_settings ? g_netplay_settings->address.Get() : std::string();
++    Server();  // reads server.txt, which may name the address
++    std::string text = g_netplay_settings ? g_netplay_settings->address.Get() : std::string();
++    if (text.empty()) {
++      text = g_file_address;
++    }
 +    if (std::sscanf(text.c_str(), "%u.%u.%u.%u", &a, &b, &c, &d) != 4 || a > 255 || b > 255 ||
 +        c > 255 || d > 255) {
 +      return 0u;
@@ -814,22 +863,21 @@ new file mode 100644
 +    return status;
 +  }
 +#if REX_PLATFORM_WIN32
-+  const std::string& server = Server();
-+  const size_t colon = server.find(':');
-+  const std::wstring host(server.begin(), server.begin() + std::min(colon, server.size()));
-+  const int port = colon == std::string::npos ? 36000 : std::atoi(server.c_str() + colon + 1);
-+  const std::wstring wide_path(path.begin(), path.end());
++  const Endpoint& target = Target();
++  const std::wstring host(target.host.begin(), target.host.end());
++  const std::string full_path = target.prefix + path;
++  const std::wstring wide_path(full_path.begin(), full_path.end());
 +  const std::wstring wide_method(method, method + std::strlen(method));
 +  HINTERNET session = WinHttpOpen(L"rexglue", WINHTTP_ACCESS_TYPE_NO_PROXY, nullptr, nullptr, 0);
 +  HINTERNET connection = nullptr;
 +  HINTERNET request = nullptr;
 +  if (session) {
 +    WinHttpSetTimeouts(session, 2000, 2000, 3000, 3000);
-+    connection = WinHttpConnect(session, host.c_str(), INTERNET_PORT(port), 0);
++    connection = WinHttpConnect(session, host.c_str(), INTERNET_PORT(target.port), 0);
 +  }
 +  if (connection) {
 +    request = WinHttpOpenRequest(connection, wide_method.c_str(), wide_path.c_str(), nullptr,
-+                                 nullptr, nullptr, 0);
++                                 nullptr, nullptr, target.secure ? WINHTTP_FLAG_SECURE : 0);
 +  }
 +  if (request &&
 +      WinHttpSendRequest(request, type, DWORD(-1),
@@ -858,8 +906,8 @@ new file mode 100644
 +#endif
 +  REXXAM_INFO("netplay: {} {} -> {}", method, path, status);
 +  if (!status) {
-+    REXXAM_WARN("netplay: no answer from {}; playing offline for {} s", Server(),
-+                kRetryAfter.count());
++    REXXAM_WARN("netplay: no answer from {}:{}; playing offline for {} s", Target().host,
++                Target().port, kRetryAfter.count());
 +    g_retry_at = (std::chrono::steady_clock::now() + kRetryAfter).time_since_epoch().count();
 +  }
 +  return status;
