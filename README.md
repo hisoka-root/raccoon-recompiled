@@ -34,11 +34,11 @@ Only one copy of the game has been tested, and the build tools accept only that 
 | Release | US Xbox 360 retail (the same disc data also lists Australia / New Zealand and Rest of Europe) |
 | Title ID | `4343081D` |
 | Media ID (last 8 digits) | `335F4A76` |
-| Executable version | `0.0.0.7` |
+| Executable version | `0.0.0.7`, or `0.0.3.7` with Title Update 3 applied |
 | `default.xex` SHA-256 | `fe7fe92ebab218ec9c1734efadf201e6515d8a536595119dae19d195a56053bc` |
 | Extracted folder | 3,229 files, 4,782,249,824 bytes |
 
-The build scripts require the executable, the file count and the total size to match. A release checks the `default.xex` checksum and that the five `*_sh.xex` modules are present. Title updates are not applied by this project and no updated executable has been tested. Other regions, other releases and the PC version of the game are not supported.
+The build scripts require the executable, the file count and the total size to match. A release checks the `default.xex` checksum and that the five `*_sh.xex` modules are present. Title Update 3 for this media ID is optional and is the only title update supported (see [Using the title update](#using-the-title-update)). Updates made for other discs will not work. Other regions, other releases and the PC version of the game are not supported.
 
 To check your `default.xex` in PowerShell:
 
