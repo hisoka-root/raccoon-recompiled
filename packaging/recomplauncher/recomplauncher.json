@@ -74,6 +74,18 @@
       ]
     },
     {
+      "id": "upscaling",
+      "label": "Upscaling and Sharpening",
+      "help": "How the picture is fitted to your screen. Direct3D 12 only, and does nothing if Internal Resolution is larger than your screen.",
+      "group": "Graphics",
+      "in": "args",
+      "choices": [
+        { "label": "Smooth (original)", "args": [] },
+        { "label": "FSR 1", "args": ["--gpu.xenos.present_effect=fsr"] },
+        { "label": "CAS sharpening", "args": ["--gpu.xenos.present_effect=cas"] }
+      ]
+    },
+    {
       "id": "anisotropic",
       "label": "Texture Filtering",
       "help": "Keeps floors and walls sharp when seen at an angle.",

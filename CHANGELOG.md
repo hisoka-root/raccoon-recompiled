@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Upscaling and Sharpening setting in RecompLauncher: AMD FSR 1 or CAS sharpening, for a crisper picture than the original smoothing. Direct3D 12 only; off by default. Updating rebuilds the game once.
+
 ## 0.1.5
 
 - Fixes music, weapons, dialogue and other sounds cutting out and popping back in. Updating rebuilds the game once.
