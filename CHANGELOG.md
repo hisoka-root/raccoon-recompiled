@@ -4,7 +4,7 @@
 
 Updating rebuilds the game once.
 
-- Online play can use [recomp-lobby](https://github.com/hisoka-root/recomp-lobby), a small server that needs only Node.js, or runs on Cloudflare (not tried yet).
+- Online play can use [recomp-lobby](https://github.com/hisoka-root/recomp-lobby), a small server that needs only Node.js, or runs free on Cloudflare.
 - `server.txt` accepts `https://` addresses, a group code, and an `address=` line for VPN players.
 
 ## 0.4.0

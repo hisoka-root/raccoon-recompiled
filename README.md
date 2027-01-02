@@ -117,7 +117,7 @@ Every player needs the same version of this project and the same downloadable co
 
 One player provides the server. There are two to choose from:
 
-- **[recomp-lobby](https://github.com/hisoka-root/recomp-lobby)**, a small server made for this. It runs with `node local.js` (only Node.js needed), or on a free Cloudflare account so that no PC has to keep it running; see its README. The address ends in a group code that you make up, such as `192.168.1.20:36000/your-group-code`. Anyone who knows the code can see the host's IP address and remove your lobbies. The Cloudflare setup has not been tried yet.
+- **[recomp-lobby](https://github.com/hisoka-root/recomp-lobby)**, a small server made for this. It runs with `node local.js` (only Node.js needed), or on a free Cloudflare account so that no PC has to keep it running; see its README. The address ends in a group code that you make up, such as `192.168.1.20:36000/your-group-code`. Anyone who knows the code can see the host's IP address and remove your lobbies. Both ways have worked with two copies on one PC.
 - **[Xenia-WebServices](https://github.com/AdrianCassar/Xenia-WebServices)**, a separate MIT-licensed project. It needs Node.js and MongoDB, and listens on TCP port 36000. It has no passwords: use your home network or a private VPN between friends, and do not open it to the whole internet.
 
 ### Every player, including the one running the server
