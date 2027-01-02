@@ -96,7 +96,7 @@ Where the `dlc` folder is:
 
 The game reads each package from where it is, so keep the files there. Removing a file, or clearing its row, removes that DLC.
 
-The Echo Six prologue, weapon and costume packs have been tried on Windows; the two Echo Six expansion packs install and are recognised, but have not been played. Nemesis is a multiplayer mode and is not supported. No DLC is included with this project.
+The Echo Six prologue, both Echo Six expansion packs, and the weapon and costume packs have been tried on Windows. Nemesis is a multiplayer mode and is not supported. No DLC is included with this project.
 
 ## Installing on Linux (untested)
 
