@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.4.0
+
+Updating rebuilds the game once.
 
 - **Online play (experimental, Windows only).** Off by default. One player runs a small server, and everyone points the game at it. Tried only with two copies on one PC, which joined each other and loaded a mission; play between two PCs has not been tested. There is no voice chat. See [Online play](README.md#online-play-experimental-windows-only).
 
