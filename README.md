@@ -105,7 +105,32 @@ Where the `dlc` folder is:
 
 The game reads each package from where it is, so keep the files there. Removing a file, or clearing its row, removes that DLC.
 
-The Echo Six prologue, both Echo Six expansion packs, and the weapon and costume packs have been tried on Windows. Nemesis is a multiplayer mode and is not supported. No DLC is included with this project.
+The Echo Six prologue, both Echo Six expansion packs, and the weapon and costume packs have been tried on Windows. Nemesis is a multiplayer mode and has not been tried. No DLC is included with this project.
+
+## Online play (experimental, Windows only)
+
+Online co-op works through a small server that players run themselves. This project hosts none. So far it has only been tried with **two copies on one PC**: they found each other, joined and loaded a mission. **Play between two PCs has not been tested**, and neither has a full mission, the versus modes or Nemesis. There is **no voice chat**, so use a separate app to talk.
+
+Every player needs the same version of this project and the same downloadable content installed.
+
+### One player runs the server
+
+The server is [Xenia-WebServices](https://github.com/AdrianCassar/Xenia-WebServices), a separate MIT-licensed project. It needs Node.js and MongoDB on that PC; follow the setup steps in its README, then leave it running while you play. It listens on TCP port 36000.
+
+It has no passwords. Only let people you trust reach it: use your home network or a private VPN between friends, and do not open it to the whole internet.
+
+### Every player, including the one running the server
+
+1. Turn online play on.
+   - **RecompLauncher:** set **Online Play** to **On**.
+   - **By hand:** start the game with `--netplay.server=file`.
+2. Start the game once and close it. This creates `netplay\server.txt`.
+3. Open that file (**Open Multiplayer Folder** in RecompLauncher, otherwise `user\netplay` beside the program) and add the server's address on its own line, for example `192.168.1.20:36000`. The player running the server uses their own network or VPN address here too, not `127.0.0.1`, or others cannot reach their game.
+4. Start the server, then the game, and use the game's own online menus.
+
+Players connect to each other directly. Windows may ask you to let the game through the firewall, and the game uses UDP ports 1000 and 1001. A home network or a private VPN avoids setting up your router. If the game picks the wrong network adapter, add `--netplay.address=<your address>`.
+
+If the server cannot be reached, the game carries on offline.
 
 ## Installing on Linux (untested)
 

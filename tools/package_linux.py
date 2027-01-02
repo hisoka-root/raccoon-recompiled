@@ -78,7 +78,10 @@ def linux_manifest(manifest: dict, version: str) -> dict:
     else:
         prepare.pop("options", None)
     # Vulkan is the only graphics backend on Linux.
-    result["settings"] = [s for s in result["settings"] if s["id"] != "graphics_backend"]
+    # Online play is Windows only for now, and the graphics backend has one choice here.
+    hidden = {"graphics_backend", "online_play"}
+    result["settings"] = [s for s in result["settings"] if s["id"] not in hidden]
+    result["actions"] = [a for a in result["actions"] if a["id"] != "netplay"]
     result["system"] = {"linux": {"glibc": GLIBC}}
     return result
 

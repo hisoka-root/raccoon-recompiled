@@ -93,6 +93,8 @@ class PackageLinuxTests(unittest.TestCase):
         self.assertEqual(manifest["prepare"]["done"], ["{install}/built/" + BUILT_PROGRAM])
         self.assertNotIn("options", manifest["prepare"])
         self.assertNotIn("graphics_backend", [s["id"] for s in manifest["settings"]])
+        self.assertNotIn("online_play", [s["id"] for s in manifest["settings"]])
+        self.assertNotIn("netplay", [a["id"] for a in manifest["actions"]])
         self.assertIn("linux", manifest["system"])
         self.assertIn("options", shared["prepare"], "the Windows manifest must stay as it was")
 

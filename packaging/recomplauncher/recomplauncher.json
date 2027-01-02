@@ -112,8 +112,8 @@
     },
     {
       "id": "dlc11",
-      "label": "DLC: Nemesis Multiplayer Mode (currently unsupported)",
-      "help": "Optional. Multiplayer is not supported yet, so this mode cannot be played.",
+      "label": "DLC: Nemesis Multiplayer Mode (untested)",
+      "help": "Optional. The package file from your own Xbox 360. Online play is experimental and this mode has not been tried.",
       "role": "dlc",
       "optional": true,
       "formats": [{ "type": "file" }],
@@ -162,8 +162,20 @@
   "folders": { "dlc": [{ "path": "{data}/dlc/" }],
     "update": [{ "path": "{data}/update/" }] },
   "actions": [{ "id": "dlc", "label": "Open DLC Folder", "open": "dlc" },
-    { "id": "update", "label": "Open Update Folder", "open": "update" }],
+    { "id": "update", "label": "Open Update Folder", "open": "update" },
+    { "id": "netplay", "label": "Open Multiplayer Folder", "open": "netplay" }],
   "settings": [
+    {
+      "id": "online_play",
+      "label": "Online Play (experimental, Windows only)",
+      "help": "Needs a server that you or a friend runs. Turn this on, start the game once, then put the server's address in server.txt (Open Multiplayer Folder). See the project's README.",
+      "group": "Multiplayer",
+      "in": "args",
+      "choices": [
+        { "label": "Off", "args": [] },
+        { "label": "On", "args": ["--netplay.server=file"] }
+      ]
+    },
     {
       "id": "graphics_backend",
       "label": "Graphics Backend",

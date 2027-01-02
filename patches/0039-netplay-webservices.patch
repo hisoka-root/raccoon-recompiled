@@ -485,11 +485,40 @@ diff --git a/src/xam/xam_module.h b/src/xam/xam_module.h
    ISettingsRegistry* settings_ = nullptr;
    ILogger* logger_ = nullptr;
  };
+diff --git a/src/xam/app/xlivebase_app.cpp b/src/xam/app/xlivebase_app.cpp
+--- a/src/xam/app/xlivebase_app.cpp
++++ b/src/xam/app/xlivebase_app.cpp
+@@ -9,6 +9,7 @@
+  * @modified    Tom Clay, 2026 - Adapted for ReXGlue runtime
+  */
+ 
++#include "xam/netplay.h"
+ #include "xam/app/xam_apps.h"
+ #include <rex/logging/log_category.h>
+ #include "xam/categories.h"
+@@ -48,6 +49,17 @@
+       // XONLINE_E_LOGON_NO_NETWORK_CONNECTION
+       return 0x80151802;
+     }
++    case 0x0005800E: {
++      if (netplay::Enabled()) {
++        // XUserMuteListQuery. The second argument is where the answer goes: nobody is muted.
++        if (!buffer_length) {
++          return kernel::X_E_INVALIDARG;
++        }
++        memory::store<be_u32>(membase_.TranslateVirtual(buffer_length), 0);
++        return kernel::X_E_SUCCESS;
++      }
++      break;
++    }
+     case 0x00058020: {
+       REX_XAM_STUB("CXLiveFriends::Enumerate({:08X}, {:08X})", buffer_ptr, buffer_length);
+       return kernel::X_E_FAIL;
 diff --git a/src/xam/netplay.h b/src/xam/netplay.h
 new file mode 100644
 --- /dev/null
 +++ b/src/xam/netplay.h
-@@ -0,0 +1,59 @@
+@@ -0,0 +1,62 @@
 +// Online play through an Xenia-WebServices server. Off unless netplay.server is set. Windows only.
 +// Session handling adapted from AdrianCassar/xenia-canary (netplay), BSD 3-Clause,
 +// Copyright (c) 2015 Ben Vanik and the Xenia netplay authors.
@@ -506,10 +535,13 @@ new file mode 100644
 +class NetplaySettings final : public SettingOwner {
 + public:
 +  REX_SETTING(std::string, server, "",
-+              "Experimental online play: host:port of an Xenia-WebServices server. Empty is offline",
++              "Experimental online play: host:port of an Xenia-WebServices server, or file to read it "
++              "from netplay/server.txt in the user data folder. Empty is offline",
 +              kInitOnly);
 +  REX_SETTING(std::string, address, "",
-+              "This machine's IPv4 address for online play, empty for 127.0.0.1", kInitOnly);
++              "This machine's IPv4 address for online play, empty to use the one that reaches the "
++              "server",
++              kInitOnly);
 +
 +  NetplaySettings() : SettingOwner("netplay") {}
 +};
@@ -522,7 +554,7 @@ new file mode 100644
 +void Leave();
 +// The XUID the title sees while online. Saves stay under the profile's own XUID.
 +u64 OnlineXuid();
-+// netplay.address, or 127.0.0.1. Host byte order.
++// netplay.address, else the address that reaches the server. Host byte order.
 +u32 LocalAddress();
 +// True when netplay.address names this copy's address; its sockets then bind to it.
 +bool HasLocalAddress();
@@ -553,7 +585,7 @@ diff --git a/src/xam/netplay.cpp b/src/xam/netplay.cpp
 new file mode 100644
 --- /dev/null
 +++ b/src/xam/netplay.cpp
-@@ -0,0 +1,699 @@
+@@ -0,0 +1,777 @@
 +// Online play through an Xenia-WebServices server. Off unless netplay.server is set. Windows only.
 +// Session handling adapted from AdrianCassar/xenia-canary (netplay), BSD 3-Clause,
 +// Copyright (c) 2015 Ben Vanik and the Xenia netplay authors.
@@ -563,6 +595,7 @@ new file mode 100644
 +#include <algorithm>
 +#include <array>
 +#include <atomic>
++#include <cctype>
 +#include <chrono>
 +#include <cstdio>
 +#include <cstdlib>
@@ -582,8 +615,11 @@ new file mode 100644
 +#include "xam/xam_state.h"
 +
 +#if REX_PLATFORM_WIN32
++#include <winsock2.h>
++#include <ws2tcpip.h>
 +#include <windows.h>
 +#include <winhttp.h>
++#pragma comment(lib, "ws2_32.lib")
 +#pragma comment(lib, "winhttp.lib")
 +#endif
 +
@@ -620,11 +656,86 @@ new file mode 100644
 +#pragma clang diagnostic ignored "-Wdeprecated-declarations"
 +const NetplaySettings* g_netplay_settings = nullptr;
 +
++constexpr char kServerFileHelp[] =
++    "# Put the multiplayer server's address on its own line below, as address:port.\n"
++    "# Example: 192.168.1.20:36000\n";
++
++// The first line of netplay/server.txt that is not a comment. Writes the file when it is missing.
++std::string ServerFromFile() {
++  const std::filesystem::path folder = CurrentTitle().user_data_root / "netplay";
++  std::error_code ignored;
++  std::filesystem::create_directories(folder, ignored);
++  const std::string path = (folder / "server.txt").string();
++  std::string found;
++  if (FILE* file = std::fopen(path.c_str(), "r")) {
++    char line[256];
++    while (found.empty() && std::fgets(line, sizeof(line), file)) {
++      for (const char* c = line; *c && *c != '#'; ++c) {
++        if (!std::isspace(static_cast<unsigned char>(*c))) {
++          found += *c;
++        }
++      }
++    }
++    std::fclose(file);
++  } else if (FILE* created = std::fopen(path.c_str(), "w")) {
++    std::fputs(kServerFileHelp, created);
++    std::fclose(created);
++  }
++  if (found.empty()) {
++    REXXAM_WARN("netplay: no server in netplay/server.txt, playing offline");
++  }
++  return found;
++}
++
 +// Empty when offline. Read once: the settings are fixed after startup.
 +const std::string& Server() {
-+  static const std::string server =
-+      g_netplay_settings ? g_netplay_settings->server.Get() : std::string();
++  static const std::string server = [] {
++    const std::string set =
++        g_netplay_settings ? g_netplay_settings->server.Get() : std::string();
++    return set == "file" ? ServerFromFile() : set;
++  }();
 +  return server;
++}
++
++// The address of the interface that reaches the server, zero when it cannot be told.
++u32 RoutedAddress() {
++  static const u32 address = [] {
++    u32 found = 0;
++#if REX_PLATFORM_WIN32
++    WSADATA data;
++    if (WSAStartup(MAKEWORD(2, 2), &data)) {
++      return found;
++    }
++    const std::string& server = Server();
++    const size_t colon = server.find(':');
++    const std::string host = server.substr(0, colon);
++    const std::string port = colon == std::string::npos ? "36000" : server.substr(colon + 1);
++    addrinfo hints = {};
++    hints.ai_family = AF_INET;
++    hints.ai_socktype = SOCK_DGRAM;
++    addrinfo* result = nullptr;
++    if (!getaddrinfo(host.c_str(), port.c_str(), &hints, &result)) {
++      // Connecting a datagram socket sends nothing; it only picks the route.
++      const SOCKET probe = socket(AF_INET, SOCK_DGRAM, 0);
++      sockaddr_in local = {};
++      int size = sizeof(local);
++      if (probe != INVALID_SOCKET &&
++          !connect(probe, result->ai_addr, int(result->ai_addrlen)) &&
++          !getsockname(probe, reinterpret_cast<sockaddr*>(&local), &size)) {
++        found = ntohl(local.sin_addr.s_addr);
++      }
++      if (probe != INVALID_SOCKET) {
++        closesocket(probe);
++      }
++      freeaddrinfo(result);
++    }
++    WSACleanup();
++    REXXAM_INFO("netplay: this PC's address is {}.{}.{}.{}", found >> 24, (found >> 16) & 255,
++                (found >> 8) & 255, found & 255);
++#endif
++    return found;
++  }();
++  return address;
 +}
 +
 +// Zero when unset or not a dotted address.
@@ -905,12 +1016,8 @@ new file mode 100644
 +}
 +
 +void Leave() {
-+  if (!Enabled()) {
-+    return;
-+  }
 +  State& state = GetState();
 +  std::lock_guard lock(state.mutex);
-+  REXXAM_INFO("netplay: closing, registered={}", state.registered);
 +  if (state.registered) {
 +    DeleteLobbies();
 +    state.sessions.clear();
@@ -1244,8 +1351,11 @@ new file mode 100644
 +}
 +
 +u32 LocalAddress() {
-+  const u32 named = NamedAddress();
-+  return named ? named : 0x7F000001u;
++  if (const u32 named = NamedAddress()) {
++    return named;
++  }
++  const u32 routed = Enabled() ? RoutedAddress() : 0;
++  return routed ? routed : 0x7F000001u;
 +}
 +
 +bool HasLocalAddress() {
