@@ -1,12 +1,18 @@
 # Changelog
 
-## Unreleased
+## 0.4.1
 
 Updating rebuilds the game once.
 
-- Online play can use [recomp-lobby](https://github.com/hisoka-root/recomp-lobby), a small server that needs only Node.js, or runs free on Cloudflare.
-- `server.txt` accepts `https://` addresses, a group code, and an `address=` line for VPN players.
-- Internet play without a VPN: `upnp=on` or `address=public`. Not yet tried between two networks.
+Online play is still experimental and Windows only. Everything below has been tried with two copies on one PC at most, and **play between two networks has not been tested**.
+
+- **A lighter server.** Online play can use [recomp-lobby](https://github.com/hisoka-root/recomp-lobby), which needs only Node.js, or runs free on Cloudflare so that no PC has to keep it running. Xenia-WebServices still works.
+- **Group codes and HTTPS.** The address in `server.txt` can be an `https://` one and can end in a group code that keeps your lobbies apart from other people's.
+- **Playing over the internet.** The game used to list only this PC's home network address, which nobody outside could reach. Add one line to `server.txt`:
+  - `upnp=on` asks your router to open UDP 1000 and 1001 while the game runs. This has never been run against a router.
+  - `address=public` is for ports you have forwarded yourself.
+  - `address=` with a VPN address is for play over a VPN.
+- With `upnp=on` or a public address, your public IP address is listed in the lobby for anyone who can use your server.
 
 ## 0.4.0
 
