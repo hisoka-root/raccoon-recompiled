@@ -84,7 +84,7 @@ If you own downloadable content for the US Xbox 360 release, the game can use it
 
 1. Start the game once. It creates a `dlc` folder next to your saves.
 2. Copy the package files into that folder. Do not unpack or rename them.
-3. Start the game again. New packages are installed at startup.
+3. Start the game again. Packages are picked up at startup.
 
 Where the `dlc` folder is:
 
@@ -94,9 +94,9 @@ Where the `dlc` folder is:
 | Linux AppImage | `~/.local/share/raccoon-recompiled/user/dlc` (or under `XDG_DATA_HOME`) |
 | RecompLauncher | The **Open DLC Folder** button |
 
-Once installed, a package stays installed even if you remove the file or clear its row.
+The game reads each package from where it is, so keep the files there. Removing a file, or clearing its row, removes that DLC.
 
-The Echo Six prologue, weapon and costume packs have been tried on Windows. Nemesis is a multiplayer mode and is not supported. No DLC is included with this project.
+The Echo Six prologue, weapon and costume packs have been tried on Windows; the two Echo Six expansion packs install and are recognised, but have not been played. Nemesis is a multiplayer mode and is not supported. No DLC is included with this project.
 
 ## Installing on Linux (untested)
 

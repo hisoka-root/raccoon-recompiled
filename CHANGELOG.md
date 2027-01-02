@@ -4,7 +4,7 @@
 
 Updating rebuilds the game once.
 
-- **Your own DLC now works.** Copy the package files from your Xbox 360 into the `dlc` folder next to your saves, and they are installed when the game starts. The Echo Six prologue, weapon and costume packs were tried on Windows. In RecompLauncher, pick each package or use **Open DLC Folder**. See [Using your DLC](README.md#using-your-dlc).
+- **Your own DLC now works.** Copy the package files from your Xbox 360 into the `dlc` folder next to your saves, and they are picked up when the game starts. Keep the files there; the game reads them in place. The Echo Six prologue, weapon and costume packs were tried on Windows. Nemesis is a multiplayer mode and is not supported yet. In RecompLauncher, pick each package or use **Open DLC Folder**. See [Using your DLC](README.md#using-your-dlc).
 
 ## 0.2.0
 

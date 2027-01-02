@@ -133,32 +133,37 @@ std::vector<std::filesystem::path> FindAddOns(const std::filesystem::path& folde
   return found;
 }
 
-// Installs the player's own add-on packages that are not installed yet. The SDK unpacks them
-// into its content folder and leaves the originals alone.
-// third_party/rexglue-sdk/include/rex/xam/content_manager.h (InstallContent).
+// Registers the player's own add-on packages. Each is used where it is, not unpacked: unpacked
+// paths can pass Windows' 260 character limit, and a second copy wastes gigabytes. Registering
+// again at every start follows a moved file, and a package that is gone is dropped. Only the
+// SDK's record is removed, never the player's file.
+// third_party/rexglue-sdk/include/rex/xam/content_manager.h (InstallOptions::extract).
 void InstallAddOns(rex::xam::IContentManager& content, const std::filesystem::path& folder) {
-  std::set<std::string> installed;
-  for (const auto& package : content.ListInstalledPackages()) {
-    installed.insert(package.data.GetFileName());
-  }
-  int added = 0, failed = 0;
-  const size_t before = installed.size();
+  std::set<std::string> found;
+  int failed = 0;
   for (const auto& path : FindAddOns(folder)) {
     const std::u8string name = path.filename().u8string();
-    std::string key(name.begin(), name.end());
-    if (installed.contains(key) || !IsContentPackage(path)) {
+    const std::string key(name.begin(), name.end());
+    if (found.contains(key) || !IsContentPackage(path)) {
       continue;
     }
-    if (auto result = content.InstallContent(path); result) {
-      installed.insert(std::move(key));
-      ++added;
+    rex::xam::InstallOptions options;
+    options.extract = false;
+    if (auto result = content.InstallContent(path, options); result) {
+      found.insert(key);
     } else {
       ++failed;
       REXLOG_WARN("Add-on package not installed: {}", result.error().message);
     }
   }
-  REXLOG_INFO("Add-on packages: {} already installed, {} added, {} failed", before, added,
-              failed);
+  int removed = 0;
+  for (const auto& package : content.ListInstalledPackages()) {
+    if (package.in_place && !found.contains(package.data.GetFileName()) &&
+        content.DeleteContent(0, package.data)) {
+      ++removed;
+    }
+  }
+  REXLOG_INFO("Add-on packages: {} ready, {} failed, {} removed", found.size(), failed, removed);
 }
 
 }  // namespace

@@ -22,7 +22,7 @@
     },
     {
       "id": "dlc2",
-      "label": "DLC: Raccoon City Weapon Stash",
+      "label": "DLC: Echo Six Expansion Pack 1",
       "help": "Optional. The package file from your own Xbox 360: a long name with no extension.",
       "role": "dlc",
       "optional": true,
@@ -31,7 +31,7 @@
     },
     {
       "id": "dlc3",
-      "label": "DLC: Raccoon City Weapon Stash + Wolfpack Costumes",
+      "label": "DLC: Echo Six Expansion Pack 2",
       "help": "Optional. The package file from your own Xbox 360: a long name with no extension.",
       "role": "dlc",
       "optional": true,
@@ -40,7 +40,7 @@
     },
     {
       "id": "dlc4",
-      "label": "DLC: Power Weapons + Wolfpack Costumes",
+      "label": "DLC: Raccoon City Weapon Stash",
       "help": "Optional. The package file from your own Xbox 360: a long name with no extension.",
       "role": "dlc",
       "optional": true,
@@ -49,7 +49,7 @@
     },
     {
       "id": "dlc5",
-      "label": "DLC: Elite Weapons + Wolfpack Costumes",
+      "label": "DLC: Raccoon City Weapon Stash + Wolfpack Costumes",
       "help": "Optional. The package file from your own Xbox 360: a long name with no extension.",
       "role": "dlc",
       "optional": true,
@@ -58,7 +58,7 @@
     },
     {
       "id": "dlc6",
-      "label": "DLC: Renegade Weapons + Wolfpack Costumes",
+      "label": "DLC: Power Weapons + Wolfpack Costumes",
       "help": "Optional. The package file from your own Xbox 360: a long name with no extension.",
       "role": "dlc",
       "optional": true,
@@ -67,7 +67,7 @@
     },
     {
       "id": "dlc7",
-      "label": "DLC: Classic Weapons",
+      "label": "DLC: Elite Weapons + Wolfpack Costumes",
       "help": "Optional. The package file from your own Xbox 360: a long name with no extension.",
       "role": "dlc",
       "optional": true,
@@ -76,7 +76,7 @@
     },
     {
       "id": "dlc8",
-      "label": "DLC: U.S.S. Wolfpack Uniforms",
+      "label": "DLC: Renegade Weapons + Wolfpack Costumes",
       "help": "Optional. The package file from your own Xbox 360: a long name with no extension.",
       "role": "dlc",
       "optional": true,
@@ -85,7 +85,7 @@
     },
     {
       "id": "dlc9",
-      "label": "Other DLC (1)",
+      "label": "DLC: Classic Weapons",
       "help": "Optional. The package file from your own Xbox 360: a long name with no extension.",
       "role": "dlc",
       "optional": true,
@@ -94,7 +94,7 @@
     },
     {
       "id": "dlc10",
-      "label": "Other DLC (2)",
+      "label": "DLC: U.S.S. Wolfpack Uniforms",
       "help": "Optional. The package file from your own Xbox 360: a long name with no extension.",
       "role": "dlc",
       "optional": true,
@@ -103,6 +103,33 @@
     },
     {
       "id": "dlc11",
+      "label": "DLC: Nemesis Multiplayer Mode (currently unsupported)",
+      "help": "Optional. Multiplayer is not supported yet, so this mode cannot be played.",
+      "role": "dlc",
+      "optional": true,
+      "formats": [{ "type": "file" }],
+      "check": { "ids": ["4343081D"] }
+    },
+    {
+      "id": "dlc12",
+      "label": "Other DLC (1)",
+      "help": "Optional. The package file from your own Xbox 360: a long name with no extension.",
+      "role": "dlc",
+      "optional": true,
+      "formats": [{ "type": "file" }],
+      "check": { "ids": ["4343081D"] }
+    },
+    {
+      "id": "dlc13",
+      "label": "Other DLC (2)",
+      "help": "Optional. The package file from your own Xbox 360: a long name with no extension.",
+      "role": "dlc",
+      "optional": true,
+      "formats": [{ "type": "file" }],
+      "check": { "ids": ["4343081D"] }
+    },
+    {
+      "id": "dlc14",
       "label": "Other DLC (3)",
       "help": "Optional. The package file from your own Xbox 360: a long name with no extension.",
       "role": "dlc",
@@ -111,7 +138,7 @@
       "check": { "ids": ["4343081D"] }
     },
     {
-      "id": "dlc12",
+      "id": "dlc15",
       "label": "Other DLC (4)",
       "help": "Optional. The package file from your own Xbox 360: a long name with no extension.",
       "role": "dlc",
@@ -135,7 +162,10 @@
       "ORC_DLC_FILE_9": "{input:dlc9}",
       "ORC_DLC_FILE_10": "{input:dlc10}",
       "ORC_DLC_FILE_11": "{input:dlc11}",
-      "ORC_DLC_FILE_12": "{input:dlc12}"
+      "ORC_DLC_FILE_12": "{input:dlc12}",
+      "ORC_DLC_FILE_13": "{input:dlc13}",
+      "ORC_DLC_FILE_14": "{input:dlc14}",
+      "ORC_DLC_FILE_15": "{input:dlc15}"
     },
     "opens": "game"
   },
