@@ -74,6 +74,15 @@ A release holds **no game files and no code translated from them**. It holds a s
 
 Setup downloads about 600 MB of Microsoft's C++ and Windows libraries, under [Microsoft's license terms](https://visualstudio.microsoft.com/license-terms/). Nothing else is downloaded, and Visual Studio is not needed. The game is built into `built\`, saves and settings go to `user\` (or where RecompLauncher says), and a failed setup leaves its details in `setup.log`. That log can quote code translated from the game, so do not post it publicly. Do not share the `built` folder.
 
+## Using the title update
+
+The game works without it. Some DLC content, such as Echo Six Expansion Pack 2's missions in free play, needs Title Update 3 from your own Xbox 360, made for the disc with media ID `335F4A76`. On the console's drive it is usually under `Content\0000000000000000\4343081D\000B0000\`, or in `Cache`.
+
+- **RecompLauncher:** choose the file under **Title Update 3**, or press **Open Update Folder** and copy it there.
+- **Without a launcher:** copy it into the `user/update` folder beside the program (Linux AppImage: `~/.local/share/raccoon-recompiled/user/update`).
+
+Setup builds the game again, which takes a few minutes, whenever you add or remove the update. Title Update 3 includes the earlier updates; older ones are not supported. Your game folder is not changed.
+
 ## Using your DLC
 
 If you own downloadable content for the US Xbox 360 release, the game can use it. You need the package files from your own console. On an Xbox 360 drive they are normally in `Content\0000000000000000\4343081D\00000002\`, and have long names with no file extension.

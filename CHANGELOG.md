@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Title Update 3 can be used: choose your own copy in RecompLauncher or put it in the update folder, and setup builds the updated game. It brings missing Echo Six Expansion Pack 2 missions to free play. Tried on Windows.
+
 Updating rebuilds the game once.
 
 - **Your own DLC now works.** Copy the package files from your Xbox 360 into the `dlc` folder next to your saves, and they are picked up when the game starts. Keep the files there; the game reads them in place. The Echo Six prologue, both expansion packs, and the weapon and costume packs were tried on Windows. Nemesis is a multiplayer mode and is not supported yet. In RecompLauncher, pick each package or use **Open DLC Folder**. See [Using your DLC](README.md#using-your-dlc).

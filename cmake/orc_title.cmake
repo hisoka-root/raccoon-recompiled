@@ -3,14 +3,19 @@
 # that holds src/, generated/ and known_builds.toml.
 
 # The supported executable's hash has one home, known_builds.toml.
-function(orc_read_default_xex_hash out_var)
-    file(STRINGS known_builds.toml line REGEX "^default_xex_sha256")
+function(orc_read_known_hash key out_var)
+    file(STRINGS known_builds.toml line REGEX "^${key}")
     string(REGEX MATCH "[0-9a-f]+\"" hash "${line}")
     string(REPLACE "\"" "" hash "${hash}")
     string(LENGTH "${hash}" length)
     if(NOT length EQUAL 64)
-        message(FATAL_ERROR "known_builds.toml must hold exactly one default_xex_sha256")
+        message(FATAL_ERROR "known_builds.toml must hold exactly one ${key}")
     endif()
+    set(${out_var} "${hash}" PARENT_SCOPE)
+endfunction()
+
+function(orc_read_default_xex_hash out_var)
+    orc_read_known_hash(default_xex_sha256 hash)
     set(${out_var} "${hash}" PARENT_SCOPE)
 endfunction()
 

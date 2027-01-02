@@ -84,8 +84,10 @@ if(ORC_BUILD_LAUNCHER AND NOT WIN32)
     set_source_files_properties("${ORC_EXCRYPT}/excrypt_sha2.c"
         PROPERTIES COMPILE_OPTIONS "-w;-maes;-msse4.1;-Dmin(a,b)=((a)<(b)?(a):(b))")
     target_include_directories(orc_launcher PRIVATE src "${ORC_EXCRYPT}")
+    orc_read_known_hash(title_update_xexp_sha256 ORC_LAUNCHER_UPDATE_SHA256)
     target_compile_definitions(orc_launcher PRIVATE
-        ORC_DEFAULT_XEX_SHA256="${ORC_LAUNCHER_XEX_SHA256}")
+        ORC_DEFAULT_XEX_SHA256="${ORC_LAUNCHER_XEX_SHA256}"
+        ORC_UPDATE_XEXP_SHA256="${ORC_LAUNCHER_UPDATE_SHA256}")
     target_link_libraries(orc_launcher PRIVATE ${CMAKE_DL_LIBS})
     target_link_options(orc_launcher PRIVATE -static-libstdc++ -static-libgcc)
 elseif(ORC_BUILD_LAUNCHER)
@@ -93,8 +95,10 @@ elseif(ORC_BUILD_LAUNCHER)
     add_executable(orc_launcher WIN32
         src/launcher/setup_main.cpp src/launcher/setup_plan.cpp src/launcher/game_folder.cpp)
     target_include_directories(orc_launcher PRIVATE src)
+    orc_read_known_hash(title_update_xexp_sha256 ORC_LAUNCHER_UPDATE_SHA256)
     target_compile_definitions(orc_launcher PRIVATE
-        ORC_DEFAULT_XEX_SHA256="${ORC_LAUNCHER_XEX_SHA256}" UNICODE _UNICODE NOMINMAX)
+        ORC_DEFAULT_XEX_SHA256="${ORC_LAUNCHER_XEX_SHA256}"
+        ORC_UPDATE_XEXP_SHA256="${ORC_LAUNCHER_UPDATE_SHA256}" UNICODE _UNICODE NOMINMAX)
     target_link_libraries(orc_launcher PRIVATE bcrypt ole32 shell32 user32)
     set_property(TARGET orc_launcher PROPERTY MSVC_RUNTIME_LIBRARY MultiThreaded)
 endif()

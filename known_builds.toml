@@ -3,3 +3,5 @@
 default_xex_sha256 = "fe7fe92ebab218ec9c1734efadf201e6515d8a536595119dae19d195a56053bc"
 file_count = 3229
 total_size_bytes = 4782249824
+# default.xexp in Title Update 3, the only update setup builds with.
+title_update_xexp_sha256 = "033786f0f84ae30f45fab79afd17c1af14b74217612381b778e61e02dea3c23d"

@@ -1,0 +1,12 @@
+# The same entries as addresses_base.toml, for the game with Title Update 3 applied. Each was found
+# again by matching the function's instructions.
+[entrypoint.functions]
+0x83710340 = {}
+0x83584C84 = {}
+
+[shim]
+ConvertThreadToFiber = 0x8370EB70
+ConvertFiberToThread = 0x8370EC18
+CreateFiber = 0x8370EC78
+DeleteFiber = 0x8370ED80
+SwitchToFiber = 0x83710340

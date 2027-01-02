@@ -34,6 +34,7 @@ namespace {
 
 constexpr char kBuiltProgram[] = "raccoon_recompiled";
 constexpr std::string_view kGameFlag = "--game_data_root=";
+constexpr char kUpdateFlag[] = "--title-update=";
 constexpr std::uintmax_t kNeededBytes = 6ull * 1024 * 1024 * 1024;
 
 void Say(const std::string& line) {
@@ -178,10 +179,10 @@ struct Install {
   fs::path log() const { return root / "setup.log"; }
 
   std::string Version() const { return ReadText(kit() / "version.txt"); }
-  bool UpToDate() const {
+  bool UpToDate(const fs::path& title_update) const {
     std::error_code error;
     return fs::is_regular_file(built() / kBuiltProgram, error) && !Version().empty() &&
-           ReadText(built() / "build.txt") == Version();
+           ReadText(built() / "build.txt") == orc::BuildStamp(Version(), title_update);
   }
 };
 
@@ -286,7 +287,38 @@ unsigned long long PhysicalMemory() {
   return pages > 0 && size > 0 ? static_cast<unsigned long long>(pages) * size : 0;
 }
 
-int Prepare(const Install& install, const fs::path& game_root) {
+// Where a player who starts the program by hand, or from a launcher, can put the update package.
+fs::path UpdateFolder(const Install& install) {
+  const std::string data = Env("RECOMPLAUNCHER_DATA");
+  return (data.empty() ? install.root / "user" : fs::path(data)) / "update";
+}
+
+// Unpacks the update into the work folder and puts the executables the game is translated from,
+// with their patches, into one folder. The player's files are only read.
+bool ApplyTitleUpdate(const Install& install, std::ofstream& log, const fs::path& package,
+                      const fs::path& game_root, fs::path& translate_root) {
+  const fs::path unpacked = install.work() / "update";
+  if (!Step(log,
+            {(install.kit() / "sdk" / "bin" / "rexglue").string(), "vfs", "dump", package.string(),
+             unpacked.string()},
+            install.work()) ||
+      HashFile(unpacked / "default.xexp") != ORC_UPDATE_XEXP_SHA256) {
+    return false;
+  }
+  translate_root = install.work() / "game";
+  std::error_code error;
+  fs::create_directories(translate_root, error);
+  for (const std::string_view name : orc::kExecutables) {
+    const std::string patch = std::string(name) + "p";
+    if (!fs::copy_file(game_root / name, translate_root / name, error) ||
+        !fs::copy_file(unpacked / patch, translate_root / patch, error)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+int Prepare(const Install& install, const fs::path& game_root, const fs::path& title_update) {
   Progress(0.01, "Checking your copy");
   if (const std::string problem =
           orc::CheckGameFolder(game_root, ORC_DEFAULT_XEX_SHA256, HashFile);
@@ -294,7 +326,7 @@ int Prepare(const Install& install, const fs::path& game_root) {
     Say("wrong-input game " + problem);
     return kWrongGame;
   }
-  if (install.UpToDate()) {
+  if (install.UpToDate(title_update)) {
     Progress(1, "Already built");
     return kDone;
   }
@@ -320,6 +352,14 @@ int Prepare(const Install& install, const fs::path& game_root) {
   }
   IsolateEnvironment(kit);
 
+  // Before the large download, so that a wrong file is reported at once.
+  fs::path translate_root = game_root;
+  if (!title_update.empty() &&
+      !ApplyTitleUpdate(install, log, title_update, game_root, translate_root)) {
+    Say("wrong-input update This is not Title Update 3 for this game.");
+    return kWrongGame;
+  }
+
   if (!DownloadLibraries(install, log)) {
     return Fail("Downloading Ubuntu's libraries failed. Check your connection and try again. "
                 "Details are in setup.log.");
@@ -328,7 +368,10 @@ int Prepare(const Install& install, const fs::path& game_root) {
   Progress(0.2, "Translating your copy of the game");
   fs::copy(kit / "source", project, fs::copy_options::recursive, error);
   const std::string manifest = orc::RenderManifest(
-      ReadText(project / "config" / "raccoon_manifest.toml.in"), fs::absolute(game_root));
+      ReadText(project / "config" / "raccoon_manifest.toml.in"),
+      ReadText(project / "config" /
+               (title_update.empty() ? "addresses_base.toml" : "addresses_tu3.toml")),
+      fs::absolute(translate_root));
   if (error || manifest.empty() ||
       !WriteText(project / "raccoon_recompiled_manifest.toml", manifest)) {
     return Fail("The release is incomplete. Download it again.");
@@ -366,8 +409,16 @@ int Prepare(const Install& install, const fs::path& game_root) {
   }
 
   Progress(0.98, "Finishing");
-  if (!CopyBuiltGame(install, build) ||
-      !WriteText(install.built() / "build.txt", install.Version())) {
+  // The program loads the update from built/update, and must not find an old one there.
+  fs::remove_all(install.built() / "update", error);
+  bool placed = !error && CopyBuiltGame(install, build);
+  if (placed && !title_update.empty()) {
+    fs::copy(install.work() / "update", install.built() / "update",
+             fs::copy_options::recursive, error);
+    placed = !error;
+  }
+  if (!placed || !WriteText(install.built() / "build.txt",
+                            orc::BuildStamp(install.Version(), title_update))) {
     return Fail("Could not put the built game in place. Close the game and run setup again.");
   }
   log.close();
@@ -419,11 +470,14 @@ int main(int argc, char** argv) {
 
   bool prepare = false;
   fs::path game_root;
+  fs::path chosen_update;
   std::vector<std::string> passed;
   for (int i = 1; i < argc; ++i) {
     const std::string argument = argv[i];
     if (argument == "--prepare") {
       prepare = true;
+    } else if (argument.starts_with(kUpdateFlag)) {
+      chosen_update = argument.substr(std::string_view(kUpdateFlag).size());
     } else {
       if (argument.starts_with(kGameFlag)) {
         game_root = argument.substr(kGameFlag.size());
@@ -432,8 +486,10 @@ int main(int argc, char** argv) {
     }
   }
 
+  const fs::path title_update = orc::FindTitleUpdate(chosen_update, UpdateFolder(install));
   if (prepare) {
-    return game_root.empty() ? Fail("No game folder was given.") : Prepare(install, game_root);
+    return game_root.empty() ? Fail("No game folder was given.")
+                             : Prepare(install, game_root, title_update);
   }
 
   std::error_code error;
@@ -452,11 +508,14 @@ int main(int argc, char** argv) {
   if (game_root.empty()) {
     return Fail("No game folder. Start with --game_data_root=<your extracted game folder>.");
   }
-  if (!install.UpToDate()) {
+  if (!install.UpToDate(title_update)) {
     // In its own process: the build's tools and settings must not reach the game.
-    const int code = Run({(install.program / "AppRun").string(), "--prepare",
-                          std::string(kGameFlag) + game_root.string()},
-                         fs::current_path(error));
+    std::vector<std::string> command = {(install.program / "AppRun").string(), "--prepare",
+                                        std::string(kGameFlag) + game_root.string()};
+    if (!title_update.empty()) {
+      command.push_back(std::string(kUpdateFlag) + title_update.string());
+    }
+    const int code = Run(command, fs::current_path(error));
     if (code != kDone) {
       return code;
     }

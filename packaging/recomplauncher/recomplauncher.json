@@ -12,6 +12,15 @@
       "check": { "file": "default.xex", "ids": ["4343081D"] }
     },
     {
+      "id": "update",
+      "label": "Title Update 3",
+      "help": "Optional. The update file from your own Xbox 360, made for the disc with media ID 335F4A76. Changing it rebuilds the game.",
+      "role": "update",
+      "optional": true,
+      "formats": [{ "type": "file" }],
+      "check": { "ids": ["4343081D"] }
+    },
+    {
       "id": "dlc1",
       "label": "DLC: Echo Six Prologue Mission",
       "help": "Optional. The package file from your own Xbox 360: a long name with no extension.",
@@ -113,7 +122,7 @@
   ],
   "start": {
     "program": ["raccoon_recompiled.exe"],
-    "args": ["--game_data_root={input:game}"],
+    "args": ["--game_data_root={input:game}", "--title-update={input:update}"],
     "env": {
       "ORC_DLC_FILE_1": "{input:dlc1}",
       "ORC_DLC_FILE_2": "{input:dlc2}",
@@ -131,7 +140,7 @@
   },
   "prepare": {
     "program": ["raccoon_recompiled.exe"],
-    "args": ["--prepare", "--game_data_root={input:game}"],
+    "args": ["--prepare", "--game_data_root={input:game}", "--title-update={input:update}"],
     "label": "Building the game from your copy",
     "done": ["{install}/built/raccoon_recompiled.exe"],
     "options": [
@@ -150,8 +159,10 @@
     ]
   },
   "saves": ["{data}/B13EBABEBABEBABE"],
-  "folders": { "dlc": [{ "path": "{data}/dlc/" }] },
-  "actions": [{ "id": "dlc", "label": "Open DLC Folder", "open": "dlc" }],
+  "folders": { "dlc": [{ "path": "{data}/dlc/" }],
+    "update": [{ "path": "{data}/update/" }] },
+  "actions": [{ "id": "dlc", "label": "Open DLC Folder", "open": "dlc" },
+    { "id": "update", "label": "Open Update Folder", "open": "update" }],
   "settings": [
     {
       "id": "graphics_backend",

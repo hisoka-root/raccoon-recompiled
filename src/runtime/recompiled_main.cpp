@@ -11,7 +11,9 @@
 
 #include <rex/app/title_app.h>
 #include <rex/kernel/title_paths.h>
+#include <rex/filesystem/mount.h>
 #include <rex/kernel/title_runtime.h>
+#include <rex/platform/file.h>
 #include <rex/logging/log_category.h>
 #include <rex/path_settings.h>
 #include <rex/platform/process.h>
@@ -271,6 +273,21 @@ class RaccoonRecompiledApp : public rex::app::TitleApp {
           return set;
         }
       }
+    }
+    // Setup puts the player's unpacked title update here. Its patches sit beside the game's
+    // executables only in the overlay, and its data files are read from update:. Code built
+    // without it refuses the patched executables, and the reverse, before the game starts.
+    // third_party/rexglue-sdk/include/rex/kernel/title_runtime.h (SetVFSOverlays).
+    const std::filesystem::path update = rex::platform::GetExecutableFolder() / "update";
+    if (std::filesystem::exists(update / "default.xexp")) {
+      if (auto set = GetTitleRuntime().SetVFSOverlays({rex::filesystem::MountSource{update, {}}});
+          !set) {
+        return set;
+      }
+      if (auto set = paths.update_root.Set(rex::SettingLayer::kTitle, update); !set) {
+        return set;
+      }
+      REXLOG_INFO("Title update folder in use");
     }
     return rex::Ok();
   }

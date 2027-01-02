@@ -42,6 +42,8 @@ SOURCE_FILES = (
     ("cmake/orc_title.cmake", "orc_title.cmake"),
     ("known_builds.toml", "known_builds.toml"),
     ("config/raccoon_manifest.toml.in", "config/raccoon_manifest.toml.in"),
+    ("config/addresses_base.toml", "config/addresses_base.toml"),
+    ("config/addresses_tu3.toml", "config/addresses_tu3.toml"),
     ("src/runtime/recompiled_main.cpp", "src/runtime/recompiled_main.cpp"),
     ("src/runtime/recompiled_hooks.cpp", "src/runtime/recompiled_hooks.cpp"),
     ("src/launcher/game_folder.cpp", "src/launcher/game_folder.cpp"),

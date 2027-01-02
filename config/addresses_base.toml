@@ -1,0 +1,17 @@
+[entrypoint.functions]
+# 0x836F5390 (SwitchToFiber) is only reached through a jump stub, so discovery
+# needs this entry for the [shim] below to be emitted.
+0x836F5390 = {}
+# Runtime-reported indirect target; retained pending runtime validation.
+0x83566A44 = {}
+
+# The title statically links the XDK fiber routines, which swap guest stacks by
+# hand. Replace them with the SDK's host-fiber shims so each guest fiber keeps its
+# own C++ call stack. See third_party/rexglue-sdk/docs/site/pages/runtime/shims.md
+# and src/kernel/shim/threading.cpp. Addresses are for the US build in known_builds.toml.
+[shim]
+ConvertThreadToFiber = 0x836F3BC0
+ConvertFiberToThread = 0x836F3C68
+CreateFiber = 0x836F3CC8
+DeleteFiber = 0x836F3DD0
+SwitchToFiber = 0x836F5390

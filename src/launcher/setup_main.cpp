@@ -30,6 +30,7 @@ constexpr wchar_t kTitle[] = L"Raccoon Recompiled";
 constexpr wchar_t kBuiltProgram[] = L"raccoon_recompiled.exe";
 constexpr wchar_t kLicenseFlag[] = L"--accept-microsoft-license";
 constexpr std::wstring_view kGameFlag = L"--game_data_root=";
+constexpr std::wstring_view kUpdateFlag = L"--title-update=";
 constexpr char kLicenseUrl[] = "https://visualstudio.microsoft.com/license-terms/";
 // Pinned, so every player builds with the versions the release was tested with.
 constexpr wchar_t kCrtVersion[] = L"14.44.17.14";
@@ -239,10 +240,10 @@ struct Install {
   fs::path log() const { return root / "setup.log"; }
 
   std::string Version() const { return ReadText(kit() / "version.txt"); }
-  bool UpToDate() const {
+  bool UpToDate(const fs::path& title_update) const {
     std::error_code error;
     return fs::is_regular_file(built() / kBuiltProgram, error) && !Version().empty() &&
-           ReadText(built() / "build.txt") == Version();
+           ReadText(built() / "build.txt") == orc::BuildStamp(Version(), title_update);
   }
 };
 
@@ -315,7 +316,42 @@ bool CopyBuiltGame(const Install& install, const fs::path& build) {
   return copied && !error;
 }
 
-int Prepare(const Install& install, const fs::path& game_root, bool license_accepted) {
+// Where a player who starts the program by hand, or from a launcher, can put the update package.
+fs::path UpdateFolder(const Install& install) {
+  std::array<wchar_t, 32768> data{};
+  const DWORD size = GetEnvironmentVariableW(L"RECOMPLAUNCHER_DATA", data.data(),
+                                             static_cast<DWORD>(data.size()));
+  return (size > 0 && size < data.size() ? fs::path(data.data()) : install.root / "user") /
+         "update";
+}
+
+// Unpacks the update into the work folder and puts the executables the game is translated from,
+// with their patches, into one folder. The player's files are only read.
+bool ApplyTitleUpdate(const Install& install, std::ofstream& log, const fs::path& package,
+                      const fs::path& game_root, fs::path& translate_root) {
+  const fs::path unpacked = install.work() / "update";
+  if (!Step(log,
+            {(install.kit() / "sdk" / "bin" / "rexglue.exe").native(), L"vfs", L"dump",
+             package.native(), unpacked.native()},
+            install.work()) ||
+      HashFile(unpacked / "default.xexp") != ORC_UPDATE_XEXP_SHA256) {
+    return false;
+  }
+  translate_root = install.work() / "game";
+  std::error_code error;
+  fs::create_directories(translate_root, error);
+  for (const std::string_view name : orc::kExecutables) {
+    const std::string patch = std::string(name) + "p";
+    if (!fs::copy_file(game_root / name, translate_root / name, error) ||
+        !fs::copy_file(unpacked / patch, translate_root / patch, error)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+int Prepare(const Install& install, const fs::path& game_root, const fs::path& title_update,
+            bool license_accepted) {
   Progress(0.01, "Checking your copy");
   if (const std::string problem =
           orc::CheckGameFolder(game_root, ORC_DEFAULT_XEX_SHA256, HashFile);
@@ -323,7 +359,7 @@ int Prepare(const Install& install, const fs::path& game_root, bool license_acce
     Say("wrong-input game " + problem);
     return kWrongGame;
   }
-  if (install.UpToDate()) {
+  if (install.UpToDate(title_update)) {
     Progress(1, "Already built");
     return kDone;
   }
@@ -355,6 +391,14 @@ int Prepare(const Install& install, const fs::path& game_root, bool license_acce
   }
   IsolateEnvironment(kit, install.libraries());
 
+  // Before the large download, so that a wrong file is reported at once.
+  fs::path translate_root = game_root;
+  if (!title_update.empty() &&
+      !ApplyTitleUpdate(install, log, title_update, game_root, translate_root)) {
+    Say("wrong-input update This is not Title Update 3 for this game.");
+    return kWrongGame;
+  }
+
   if (!DownloadLibraries(install, log)) {
     return Fail("Downloading Microsoft's libraries failed. Check your connection and try again. "
                 "Details are in setup.log.");
@@ -363,7 +407,10 @@ int Prepare(const Install& install, const fs::path& game_root, bool license_acce
   Progress(0.2, "Translating your copy of the game");
   fs::copy(kit / "source", project, fs::copy_options::recursive, error);
   const std::string manifest = orc::RenderManifest(
-      ReadText(project / "config" / "raccoon_manifest.toml.in"), fs::absolute(game_root));
+      ReadText(project / "config" / "raccoon_manifest.toml.in"),
+      ReadText(project / "config" /
+               (title_update.empty() ? "addresses_base.toml" : "addresses_tu3.toml")),
+      fs::absolute(translate_root));
   if (error || manifest.empty() ||
       !WriteText(project / "raccoon_recompiled_manifest.toml", manifest)) {
     return Fail("The release is incomplete. Download it again.");
@@ -406,8 +453,16 @@ int Prepare(const Install& install, const fs::path& game_root, bool license_acce
   }
 
   Progress(0.98, "Finishing");
-  if (!CopyBuiltGame(install, build) ||
-      !WriteText(install.built() / "build.txt", install.Version())) {
+  // The program loads the update from built/update, and must not find an old one there.
+  fs::remove_all(install.built() / "update", error);
+  bool placed = !error && CopyBuiltGame(install, build);
+  if (placed && !title_update.empty()) {
+    fs::copy(install.work() / "update", install.built() / "update",
+             fs::copy_options::recursive, error);
+    placed = !error;
+  }
+  if (!placed || !WriteText(install.built() / "build.txt",
+                            orc::BuildStamp(install.Version(), title_update))) {
     return Fail("Could not put the built game in place. Close the game and run setup again.");
   }
   log.close();
@@ -447,7 +502,7 @@ void Tell(const std::string& message, UINT icon) {
 
 // Started by hand before the game exists: ask for the folder and the license, then build in a
 // console window.
-bool SetUpByHand(const Install& install, fs::path& game_root) {
+bool SetUpByHand(const Install& install, fs::path& game_root, const fs::path& title_update) {
   while (game_root.empty() ||
          !orc::CheckGameFolder(game_root, ORC_DEFAULT_XEX_SHA256, HashFile).empty()) {
     if (!game_root.empty()) {
@@ -477,7 +532,7 @@ bool SetUpByHand(const Install& install, fs::path& game_root) {
     SetConsoleOutputCP(CP_UTF8);
     SetConsoleTitleW(L"Raccoon Recompiled setup");
   }
-  const int code = Prepare(install, game_root, accepted);
+  const int code = Prepare(install, game_root, title_update, accepted);
   if (code != kDone) {
     Tell("Setup did not finish. See setup.log in the game's folder.", MB_ICONERROR);
   }
@@ -497,6 +552,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
   bool prepare = false;
   bool license_accepted = false;
   fs::path game_root;
+  fs::path chosen_update;
   std::vector<std::wstring> passed;
   for (int i = 1; i < count; ++i) {
     const std::wstring argument = raw[i];
@@ -504,6 +560,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
       prepare = true;
     } else if (argument == kLicenseFlag) {
       license_accepted = true;
+    } else if (argument.starts_with(kUpdateFlag)) {
+      chosen_update = argument.substr(kUpdateFlag.size());
     } else {
       if (argument.starts_with(kGameFlag)) {
         game_root = argument.substr(kGameFlag.size());
@@ -512,10 +570,11 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     }
   }
   LocalFree(raw);
+  const fs::path title_update = orc::FindTitleUpdate(chosen_update, UpdateFolder(install));
 
   if (prepare) {
     return game_root.empty() ? Fail("No game folder was given.")
-                             : Prepare(install, game_root, license_accepted);
+                             : Prepare(install, game_root, title_update, license_accepted);
   }
 
   const fs::path remembered = install.root / "game_folder.txt";
@@ -523,7 +582,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
   if (!given) {
     game_root = fs::path(Wide(ReadText(remembered)));
   }
-  if (!install.UpToDate() && !SetUpByHand(install, game_root)) {
+  if (!install.UpToDate(title_update) && !SetUpByHand(install, game_root, title_update)) {
     return kFailed;
   }
   if (!given && !game_root.empty()) {

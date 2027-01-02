@@ -30,6 +30,7 @@ else:
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 SDK_ROOT = PROJECT_ROOT / "third_party" / "rexglue-sdk"
 TEMPLATE_PATH = PROJECT_ROOT / "config" / "raccoon_manifest.toml.in"
+ADDRESSES_PATH = PROJECT_ROOT / "config" / "addresses_base.toml"
 MANIFEST_PATH = PROJECT_ROOT / "raccoon_recompiled_manifest.toml"
 SUMMARY_PATH = PROJECT_ROOT / "build" / "reports" / "codegen-summary.json"
 EXPECTED_SDK_VERSION = "0.15.0"
@@ -190,6 +191,7 @@ def _write_manifest(game_root: Path) -> None:
             "@HOOK_SOURCE@": _toml_string(hook_source_relative),
             "@ENTRYPOINT@": _toml_string(entrypoint_relative),
             "@OUTPUT_DIRECTORY@": _toml_string(output_relative),
+            "@ADDRESSES@": ADDRESSES_PATH.read_text(encoding="utf-8"),
             "@MODULES@": "\n".join(module_blocks),
         }
         for token, value in replacements.items():

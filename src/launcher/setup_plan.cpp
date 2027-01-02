@@ -1,6 +1,8 @@
 #include "launcher/setup_plan.h"
 
 #include <algorithm>
+#include <fstream>
+#include <array>
 #include <cctype>
 #include <charconv>
 
@@ -28,9 +30,57 @@ bool Replace(std::string& text, std::string_view token, std::string_view value) 
   return true;
 }
 
+// An Xbox 360 package holding a title update (content type 000B0000) for the US disc this
+// project supports (media ID 335F4A76).
+bool IsUpdateForThisDisc(const std::filesystem::path& path) {
+  std::array<unsigned char, 0x358> header{};
+  std::ifstream file(path, std::ios::binary);
+  if (!file.read(reinterpret_cast<char*>(header.data()), header.size())) {
+    return false;
+  }
+  const auto word = [&header](std::size_t at) {
+    return std::uint32_t{header[at]} << 24 | std::uint32_t{header[at + 1]} << 16 |
+           std::uint32_t{header[at + 2]} << 8 | std::uint32_t{header[at + 3]};
+  };
+  const std::uint32_t magic = word(0);
+  return (magic == 0x4C495645 /* LIVE */ || magic == 0x50495253 /* PIRS */ ||
+          magic == 0x434F4E20 /* CON */) &&
+         word(0x344) == 0x000B0000 && word(0x354) == 0x335F4A76;
+}
+
 }  // namespace
 
-std::string RenderManifest(std::string_view manifest_template,
+std::filesystem::path FindTitleUpdate(const std::filesystem::path& chosen,
+                                      const std::filesystem::path& folder) {
+  std::error_code error;
+  if (!chosen.empty()) {
+    return std::filesystem::is_regular_file(chosen, error) ? chosen : std::filesystem::path{};
+  }
+  std::filesystem::path best;
+  std::uintmax_t best_size = 0;
+  for (std::filesystem::recursive_directory_iterator it(folder, error), end; !error && it != end;
+       it.increment(error)) {
+    std::error_code file_error;
+    const std::uintmax_t size = it->file_size(file_error);
+    if (!file_error && size > best_size && IsUpdateForThisDisc(it->path())) {
+      best = it->path();
+      best_size = size;
+    }
+  }
+  return best;
+}
+
+std::string BuildStamp(const std::string& version, const std::filesystem::path& title_update) {
+  if (title_update.empty()) {
+    return version;
+  }
+  std::error_code error;
+  const std::u8string name = title_update.filename().u8string();
+  return version + "\nupdate " + std::string(name.begin(), name.end()) + " " +
+         std::to_string(std::filesystem::file_size(title_update, error));
+}
+
+std::string RenderManifest(std::string_view manifest_template, std::string_view addresses,
                            const std::filesystem::path& game_root) {
   // The same side modules and folder names as tools/codegen.py.
   constexpr std::string_view kModules[] = {"EffectJobs", "RenderJobs", "GameJobs", "SkinnyJobs",
@@ -53,6 +103,7 @@ std::string RenderManifest(std::string_view manifest_template,
       !Replace(manifest, "@HOOK_SOURCE@", "\"src\"") ||
       !Replace(manifest, "@ENTRYPOINT@", TomlString(game_root / "default.xex")) ||
       !Replace(manifest, "@OUTPUT_DIRECTORY@", "\"generated/default\"") ||
+      !Replace(manifest, "@ADDRESSES@", addresses) ||
       !Replace(manifest, "@MODULES@", modules)) {
     return {};
   }
