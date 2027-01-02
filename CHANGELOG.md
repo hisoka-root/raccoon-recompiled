@@ -2,9 +2,20 @@
 
 ## Unreleased
 
-- VSync setting in RecompLauncher. Turning it off does not change the game's speed or frame rate.
-- Smoother play, mainly at 60 fps: the game now waits for the graphics card much less often.
-- Upscaling and Sharpening setting in RecompLauncher: AMD FSR 1 or CAS sharpening, for a crisper picture than the original smoothing. Works with both graphics backends, has a Sharpness setting, and is off by default. Updating rebuilds the game once.
+Updating rebuilds the game once.
+
+### Sharper picture
+- New **Upscaling and Sharpening** setting in RecompLauncher. It changes how the picture is fitted to your screen. Off by default, and works with both Direct3D 12 and Vulkan.
+  - **FSR 1** (AMD FidelityFX Super Resolution 1) enlarges the picture with cleaner edges than the original smoothing, then sharpens it. Large jumps are done in steps of at most 2x, such as 720p to 1440p to 4K.
+  - **CAS sharpening** (AMD FidelityFX Contrast Adaptive Sharpening) is a milder option that crisps up the original picture.
+- New **Sharpness** setting: Soft, Normal or Strong.
+- These cannot add detail the game did not draw. For the sharpest picture, also raise **Internal Resolution**, which needs a stronger graphics card. Upscaling does nothing when Internal Resolution is larger than your screen.
+
+### Smoother play
+- Fewer pauses waiting for the graphics card, which reduces stutter, mainly at 60 fps. The game now copies back only small rendered images (up to 64 KB, previously 512 KB). Distant models still appeared in testing.
+
+### Display
+- New **VSync** setting in RecompLauncher, on by default. Turning it off stops the game waiting for your screen and may cause tearing. It does not change the game's speed or frame rate.
 
 ## 0.1.5
 
