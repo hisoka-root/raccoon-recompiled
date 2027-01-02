@@ -458,6 +458,14 @@ diff --git a/src/xam/xam_module.cpp b/src/xam/xam_module.cpp
    settings_ = nullptr;
  }
  
+@@ -88,6 +94,7 @@
+ }
+ 
+ void XAMModule::Shutdown() {
++  netplay::Leave();
+   g_settings = {};
+ }
+ 
 diff --git a/src/xam/xam_module.h b/src/xam/xam_module.h
 --- a/src/xam/xam_module.h
 +++ b/src/xam/xam_module.h
@@ -481,7 +489,7 @@ diff --git a/src/xam/netplay.h b/src/xam/netplay.h
 new file mode 100644
 --- /dev/null
 +++ b/src/xam/netplay.h
-@@ -0,0 +1,57 @@
+@@ -0,0 +1,59 @@
 +// Online play through an Xenia-WebServices server. Off unless netplay.server is set. Windows only.
 +// Session handling adapted from AdrianCassar/xenia-canary (netplay), BSD 3-Clause,
 +// Copyright (c) 2015 Ben Vanik and the Xenia netplay authors.
@@ -510,6 +518,8 @@ new file mode 100644
 +void SetSettings(const NetplaySettings* settings);
 +
 +bool Enabled();
++// Takes this copy's lobbies off the server, so nobody tries to join one after the game closed.
++void Leave();
 +// The XUID the title sees while online. Saves stay under the profile's own XUID.
 +u64 OnlineXuid();
 +// netplay.address, or 127.0.0.1. Host byte order.
@@ -543,7 +553,7 @@ diff --git a/src/xam/netplay.cpp b/src/xam/netplay.cpp
 new file mode 100644
 --- /dev/null
 +++ b/src/xam/netplay.cpp
-@@ -0,0 +1,681 @@
+@@ -0,0 +1,699 @@
 +// Online play through an Xenia-WebServices server. Off unless netplay.server is set. Windows only.
 +// Session handling adapted from AdrianCassar/xenia-canary (netplay), BSD 3-Clause,
 +// Copyright (c) 2015 Ben Vanik and the Xenia netplay authors.
@@ -826,6 +836,14 @@ new file mode 100644
 +  return Value(id, data);
 +}
 +
++void DeleteLobbies() {
++  // The server matches lobbies by the caller's address as well as the MAC. A copy with its own
++  // loopback address still connects from 127.0.0.1, so name the address it listed them under.
++  const std::string local = AddressText();
++  const std::wstring from = L"X-Forwarded-For: " + std::wstring(local.begin(), local.end());
++  Request("DELETE", "/DeleteSessions/" + Mac(), "", nullptr, from.c_str());
++}
++
 +void Register() {
 +  State& state = GetState();
 +  if (state.registered) {
@@ -837,11 +855,7 @@ new file mode 100644
 +                       {"hostAddress", AddressText()},
 +                       {"macAddress", Mac()}};
 +  state.registered = Request("POST", "/players", player.dump()) == 201;
-+  // The server matches lobbies by the caller's address as well as the MAC. A copy with its own
-+  // loopback address still connects from 127.0.0.1, so name the address it listed them under.
-+  const std::string local = AddressText();
-+  const std::wstring from = L"X-Forwarded-For: " + std::wstring(local.begin(), local.end());
-+  Request("DELETE", "/DeleteSessions/" + Mac(), "", nullptr, from.c_str());
++  DeleteLobbies();  // any left by a run that did not close cleanly
 +
 +  // Live adds the host's ID and name to every listing, and the title reads the name.
 +  constexpr u32 kGamerPuid = 0x20008107, kGamerHostname = 0x40008109;
@@ -888,6 +902,20 @@ new file mode 100644
 +
 +void SetSettings(const NetplaySettings* settings) {
 +  g_netplay_settings = settings;
++}
++
++void Leave() {
++  if (!Enabled()) {
++    return;
++  }
++  State& state = GetState();
++  std::lock_guard lock(state.mutex);
++  REXXAM_INFO("netplay: closing, registered={}", state.registered);
++  if (state.registered) {
++    DeleteLobbies();
++    state.sessions.clear();
++    state.registered = false;
++  }
 +}
 +
 +bool Enabled() {
