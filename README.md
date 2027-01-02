@@ -126,8 +126,21 @@ One player provides the server. There are two to choose from:
    - **RecompLauncher:** set **Online Play** to **On**.
    - **By hand:** start the game with `--netplay.server=file`.
 2. Start the game once and close it. This creates `netplay\server.txt`.
-3. Open that file (**Open Multiplayer Folder** in RecompLauncher, otherwise `user\netplay` beside the program) and add the server's address on its own line, for example `192.168.1.20:36000/your-group-code` or `https://recomp-lobby.yourname.workers.dev/your-group-code`. On a VPN with a server on the internet, add a second line with this PC's VPN address, such as `address=100.64.0.2`. The player running the server uses their own network or VPN address here too, not `127.0.0.1`, or others cannot reach their game.
+3. Open that file (**Open Multiplayer Folder** in RecompLauncher, otherwise `user\netplay` beside the program) and add the server's address on its own line, for example `192.168.1.20:36000/your-group-code` or `https://recomp-lobby.yourname.workers.dev/your-group-code`. The player running the server uses their own network or VPN address here too, not `127.0.0.1`, or others cannot reach their game.
 4. Start the server, then the game, and use the game's own online menus.
+
+### Playing over the internet
+
+Players connect to each other directly, so each one has to be reachable. **This has not been tried between two networks yet.** Every player picks one of these and adds it as a second line in `server.txt`:
+
+| Your setup | Line to add |
+| --- | --- |
+| Same home network | none |
+| A VPN between friends | `address=` and this PC's VPN address, such as `address=100.64.0.2` |
+| Router with UPnP | `upnp=on`: the game asks the router to open UDP 1000 and 1001 while it runs |
+| Ports forwarded by hand (UDP 1000 and 1001 to this PC) | `address=public`, or `address=` and your public IP address |
+
+With `upnp=on` or a public address, your public IP address is listed in the lobby for anyone who can use your server. Only one PC per home network can use these two. A player on the same network as one who does may not be able to join.
 
 Players connect to each other directly. Windows may ask you to let the game through the firewall, and the game uses UDP ports 1000 and 1001. A home network or a private VPN avoids setting up your router. If the game picks the wrong network adapter, add `--netplay.address=<your address>`.
 

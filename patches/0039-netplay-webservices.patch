@@ -180,21 +180,24 @@ diff --git a/src/xam/xam_net.cpp b/src/xam/xam_net.cpp
  #include <algorithm>
  #include <bit>
  #include <cstring>
-@@ -307,6 +309,13 @@
+@@ -307,6 +309,16 @@
    return 0;
  }
  
-+// A copy bound to its own address no longer hears what it sends itself at 127.0.0.1.
++// A copy bound to its own address no longer hears what it sends itself at 127.0.0.1, and a router
++// need not deliver what a PC sends to the router's public address.
 +void UseLocalAddress(N_XSOCKADDR_IN* to) {
-+  if (netplay::HasLocalAddress() && to->sin_addr == 0x7F000001u) {
-+    to->sin_addr = netplay::LocalAddress();
++  if (netplay::BindAddress() && to->sin_addr == 0x7F000001u) {
++    to->sin_addr = netplay::BindAddress();
++  } else if (netplay::RouterAddress() && to->sin_addr == netplay::RouterAddress()) {
++    to->sin_addr = 0x7F000001u;
 +  }
 +}
 +
  u32 NetDll_WSAGetLastError_entry() {
    return CurrentThread().GetLastError();
  }
-@@ -471,6 +480,7 @@
+@@ -471,6 +483,7 @@
    }
  
    N_XSOCKADDR_IN native_to(to_ptr);
@@ -202,7 +205,7 @@ diff --git a/src/xam/xam_net.cpp b/src/xam/xam_net.cpp
    const int sent =
        socket->SendTo(combined_buffer_mem.data(), combined_buffer_size, flags, &native_to, to_len);
    const u32 error = sent == -1 ? CallError(*socket) : 0;
-@@ -630,6 +640,16 @@
+@@ -630,6 +643,16 @@
  
    std::memset(addr_ptr->abOnline, 0, 20);
  
@@ -219,7 +222,7 @@ diff --git a/src/xam/xam_net.cpp b/src/xam/xam_net.cpp
    return XnAddrStatus::kXNetGetXNAddrStatic;
  }
  
-@@ -646,9 +666,17 @@
+@@ -646,9 +669,17 @@
    return 1;
  }
  
@@ -238,7 +241,7 @@ diff --git a/src/xam/xam_net.cpp b/src/xam/xam_net.cpp
  }
  
  u32 NetDll_XNetXnAddrToInAddr_entry([[maybe_unused]] u32 caller, GuestPtrT<XNADDR> xn_addr,
-@@ -713,6 +741,11 @@
+@@ -713,6 +744,11 @@
    return 0;
  }
  
@@ -250,7 +253,7 @@ diff --git a/src/xam/xam_net.cpp b/src/xam/xam_net.cpp
  u32 NetDll_XNetQosServiceLookup_entry([[maybe_unused]] u32 caller, [[maybe_unused]] u32 flags,
                                        u32 event_handle, MappedU32 pqos) {
    // Titles read pqos even after a failure, so always set it.
-@@ -734,14 +767,104 @@
+@@ -734,14 +770,104 @@
  
  u32 NetDll_XNetQosRelease_entry([[maybe_unused]] u32 caller, GuestPtrT<XNQOS> qos) {
    REX_XAM_REQUIRE_NONNULL(qos);
@@ -359,18 +362,18 @@ diff --git a/src/xam/xam_net.cpp b/src/xam/xam_net.cpp
  }
  
  u32 NetDll_inet_addr_entry(MappedString addr_ptr) {
-@@ -878,6 +1001,10 @@
+@@ -878,6 +1004,10 @@
    }
  
    N_XSOCKADDR_IN native_name(name);
 +  // Copies sharing a PC each take the same port on their own address.
-+  if (netplay::HasLocalAddress() && native_name.sin_addr == 0) {
-+    native_name.sin_addr = netplay::LocalAddress();
++  if (netplay::BindAddress() && native_name.sin_addr == 0) {
++    native_name.sin_addr = netplay::BindAddress();
 +  }
  
    kernel::X_STATUS status = socket->Bind(&native_name, namelen);
    // A host can refuse a port below 1024 to a process without privileges: Linux does for every
-@@ -1210,6 +1337,7 @@
+@@ -1210,6 +1340,7 @@
    }
  
    N_XSOCKADDR_IN native_to(to_ptr);
@@ -378,7 +381,7 @@ diff --git a/src/xam/xam_net.cpp b/src/xam/xam_net.cpp
    const int ret = socket->SendTo(buf_ptr, buf_len, flags, &native_to, to_len);
    if (ret == -1) {
      SetCallError(*socket);
-@@ -1261,6 +1389,12 @@
+@@ -1261,6 +1392,12 @@
  REX_XAM_BODY(__imp__NetDll_XNetQosServiceLookup, rex::xam::NetDll_XNetQosServiceLookup_entry)
  REX_XAM_BODY(__imp__NetDll_XNetQosRelease, rex::xam::NetDll_XNetQosRelease_entry)
  REX_XAM_BODY(__imp__NetDll_XNetQosListen, rex::xam::NetDll_XNetQosListen_entry)
@@ -518,7 +521,7 @@ diff --git a/src/xam/netplay.h b/src/xam/netplay.h
 new file mode 100644
 --- /dev/null
 +++ b/src/xam/netplay.h
-@@ -0,0 +1,62 @@
+@@ -0,0 +1,64 @@
 +// Online play through an Xenia-WebServices server. Off unless netplay.server is set. Windows only.
 +// Session handling adapted from AdrianCassar/xenia-canary (netplay), BSD 3-Clause,
 +// Copyright (c) 2015 Ben Vanik and the Xenia netplay authors.
@@ -554,10 +557,12 @@ new file mode 100644
 +void Leave();
 +// The XUID the title sees while online. Saves stay under the profile's own XUID.
 +u64 OnlineXuid();
-+// netplay.address, else the address that reaches the server. Host byte order.
++// The address lobbies carry for this PC.
 +u32 LocalAddress();
-+// True when netplay.address names this copy's address; its sockets then bind to it.
-+bool HasLocalAddress();
++// The address to bind sockets and redirect loopback sends to, zero when none was named.
++u32 BindAddress();
++// LocalAddress() when it belongs to the router rather than this PC, zero otherwise.
++u32 RouterAddress();
 +std::string Gamertag();
 +
 +// base is the guest memory base for the addresses below.
@@ -585,7 +590,7 @@ diff --git a/src/xam/netplay.cpp b/src/xam/netplay.cpp
 new file mode 100644
 --- /dev/null
 +++ b/src/xam/netplay.cpp
-@@ -0,0 +1,826 @@
+@@ -0,0 +1,1038 @@
 +// Online play through an Xenia-WebServices server. Off unless netplay.server is set. Windows only.
 +// Session handling adapted from AdrianCassar/xenia-canary (netplay), BSD 3-Clause,
 +// Copyright (c) 2015 Ben Vanik and the Xenia netplay authors.
@@ -619,8 +624,13 @@ new file mode 100644
 +#include <ws2tcpip.h>
 +#include <windows.h>
 +#include <winhttp.h>
++#include <natupnp.h>
++#include <objbase.h>
++#include <oleauto.h>
 +#pragma comment(lib, "ws2_32.lib")
 +#pragma comment(lib, "winhttp.lib")
++#pragma comment(lib, "ole32.lib")
++#pragma comment(lib, "oleaut32.lib")
 +#endif
 +
 +namespace rex::xam::netplay {
@@ -660,10 +670,15 @@ new file mode 100644
 +    "# Put the multiplayer server's address on its own line below.\n"
 +    "# Examples: 192.168.1.20:36000/your-group-code\n"
 +    "#           https://recomp-lobby.example.workers.dev/your-group-code\n"
-+    "# On a VPN, also add a line with this PC's VPN address: address=100.64.0.2\n";
++    "# On a VPN, also add a line with this PC's VPN address: address=100.64.0.2\n"
++    "# Over the internet without a VPN, add ONE of these:\n"
++    "#   upnp=on          asks your router to open the game's ports\n"
++    "#   address=public   after forwarding UDP 1000 and 1001 to this PC yourself\n"
++    "#                    (or address=your.public.ip.address)\n";
 +
 +// The address= line of server.txt, empty without one.
 +std::string g_file_address;
++bool g_file_upnp = false;  // upnp=on
 +
 +// The first line of netplay/server.txt that is not a comment. Writes the file when it is missing.
 +std::string ServerFromFile() {
@@ -683,6 +698,8 @@ new file mode 100644
 +      }
 +      if (value.starts_with("address=")) {
 +        g_file_address = value.substr(8);
++      } else if (value.starts_with("upnp=")) {
++        g_file_upnp = value.substr(5) == "on";
 +      } else if (found.empty()) {
 +        found = value;
 +      }
@@ -784,22 +801,207 @@ new file mode 100644
 +  return address;
 +}
 +
-+// Zero when unset or not a dotted address.
-+u32 NamedAddress() {
-+  static const u32 address = [] {
-+    unsigned a = 0, b = 0, c = 0, d = 0;
++// Zero when not a dotted address.
++u32 ParseAddress(const std::string& text) {
++  unsigned a = 0, b = 0, c = 0, d = 0;
++#pragma clang diagnostic push
++#pragma clang diagnostic ignored "-Wdeprecated-declarations"
++  if (std::sscanf(text.c_str(), "%u.%u.%u.%u", &a, &b, &c, &d) != 4 || a > 255 || b > 255 ||
++      c > 255 || d > 255) {
++    return 0;
++  }
++#pragma clang diagnostic pop
++  return u32(a << 24 | b << 16 | c << 8 | d);
++}
++
++const std::string& AddressSetting() {
++  static const std::string setting = [] {
 +    Server();  // reads server.txt, which may name the address
 +    std::string text = g_netplay_settings ? g_netplay_settings->address.Get() : std::string();
-+    if (text.empty()) {
-+      text = g_file_address;
-+    }
-+    if (std::sscanf(text.c_str(), "%u.%u.%u.%u", &a, &b, &c, &d) != 4 || a > 255 || b > 255 ||
-+        c > 255 || d > 255) {
-+      return 0u;
-+    }
-+    return u32(a << 24 | b << 16 | c << 8 | d);
++    return text.empty() ? g_file_address : text;
 +  }();
++  return setting;
++}
++
++u32 NamedAddress() {
++  static const u32 address = ParseAddress(AddressSetting());
 +  return address;
++}
++
++// Whether an address belongs to one of this PC's interfaces, so that a socket can be bound to it.
++bool IsOwnAddress(u32 address) {
++  bool own = false;
++#if REX_PLATFORM_WIN32
++  WSADATA data;
++  if (WSAStartup(MAKEWORD(2, 2), &data)) {
++    return own;
++  }
++  const SOCKET probe = socket(AF_INET, SOCK_DGRAM, 0);
++  if (probe != INVALID_SOCKET) {
++    sockaddr_in name = {};
++    name.sin_family = AF_INET;
++    name.sin_addr.s_addr = htonl(address);
++    own = !bind(probe, reinterpret_cast<sockaddr*>(&name), sizeof(name));
++    closesocket(probe);
++  }
++  WSACleanup();
++#else
++  (void)address;
++#endif
++  return own;
++}
++
++// An address other people on the internet could reach: not private, shared (100.64/10) or local.
++bool IsPublicAddress(u32 address) {
++  const u32 first = address >> 24, second = (address >> 16) & 255;
++  return address && first != 10 && first != 127 && !(first == 172 && second >= 16 && second < 32) &&
++         !(first == 192 && second == 168) && !(first == 169 && second == 254) &&
++         !(first == 100 && second >= 64 && second < 128) && first < 224;
++}
++
++#if REX_PLATFORM_WIN32
++constexpr u16 kGamePorts[] = {1000, 1001};  // UDP, the ones the game binds
++
++// Runs with the router's port mapping list, on a thread of its own so that COM is set up the same
++// way whoever asks. False when the router offers no UPnP.
++template <typename Work>
++bool WithPortMappings(Work work) {
++  bool ran = false;
++  std::thread([&] {
++    if (FAILED(CoInitializeEx(nullptr, COINIT_MULTITHREADED))) {
++      return;
++    }
++    IUPnPNAT* nat = nullptr;
++    IStaticPortMappingCollection* mappings = nullptr;
++    if (SUCCEEDED(CoCreateInstance(__uuidof(UPnPNAT), nullptr, CLSCTX_ALL, __uuidof(IUPnPNAT),
++                                   reinterpret_cast<void**>(&nat)))) {
++      // Windows fills the list a moment after it is first asked for.
++      for (int attempt = 0; attempt < 3 && !mappings; ++attempt) {
++        if (attempt) {
++          std::this_thread::sleep_for(std::chrono::seconds(2));
++        }
++        if (FAILED(nat->get_StaticPortMappingCollection(&mappings))) {
++          mappings = nullptr;
++        }
++      }
++    }
++    if (mappings) {
++      work(mappings);
++      ran = true;
++      mappings->Release();
++    }
++    if (nat) {
++      nat->Release();
++    }
++    CoUninitialize();
++  }).join();
++  return ran;
++}
++
++// Whether this run, or an earlier one of the game on this PC, holds the mappings.
++std::atomic<bool> g_ports_mapped{false};
++#endif
++
++// Opens the game's ports to this PC and returns the router's public address, zero on failure.
++u32 MapPorts(u32 local) {
++  u32 external = 0;
++#if REX_PLATFORM_WIN32
++  const std::wstring client = std::format(L"{}.{}.{}.{}", local >> 24, (local >> 16) & 255,
++                                          (local >> 8) & 255, local & 255);
++  const bool available = WithPortMappings([&](IStaticPortMappingCollection* mappings) {
++    BSTR protocol = SysAllocString(L"UDP");
++    BSTR inside = SysAllocString(client.c_str());
++    BSTR description = SysAllocString(L"Raccoon Recompiled");
++    for (const u16 port : kGamePorts) {
++      IStaticPortMapping* mapping = nullptr;
++      if (SUCCEEDED(mappings->get_Item(port, protocol, &mapping)) && mapping) {
++        BSTR owner = nullptr;
++        const bool ours = SUCCEEDED(mapping->get_InternalClient(&owner)) && owner &&
++                          client == owner;
++        SysFreeString(owner);
++        mapping->Release();
++        if (!ours) {
++          REXXAM_WARN("netplay: UPnP: port {} is already forwarded to another device", port);
++          external = 0;
++          break;
++        }
++        g_ports_mapped = true;
++        mapping = nullptr;
++      }
++      if (FAILED(mappings->Add(port, protocol, port, inside, VARIANT_TRUE, description,
++                               &mapping)) ||
++          !mapping) {
++        REXXAM_WARN("netplay: UPnP: the router refused to forward port {}", port);
++        external = 0;
++        break;
++      }
++      g_ports_mapped = true;
++      BSTR outside = nullptr;
++      if (SUCCEEDED(mapping->get_ExternalIPAddress(&outside)) && outside) {
++        const std::wstring wide(outside);
++        external = ParseAddress(std::string(wide.begin(), wide.end()));
++      }
++      SysFreeString(outside);
++      mapping->Release();
++    }
++    SysFreeString(protocol);
++    SysFreeString(inside);
++    SysFreeString(description);
++  });
++  if (!available) {
++    REXXAM_WARN("netplay: UPnP: the router offers none; switch it on or forward the ports by hand");
++  }
++#else
++  (void)local;
++#endif
++  return external;
++}
++
++void UnmapPorts() {
++#if REX_PLATFORM_WIN32
++  if (!g_ports_mapped.exchange(false)) {
++    return;
++  }
++  WithPortMappings([](IStaticPortMappingCollection* mappings) {
++    BSTR protocol = SysAllocString(L"UDP");
++    for (const u16 port : kGamePorts) {
++      mappings->Remove(port, protocol);
++    }
++    SysFreeString(protocol);
++    REXXAM_INFO("netplay: UPnP: closed the forwarded ports");
++  });
++#endif
++}
++
++u32 ServerSeesAddress();  // asks the server, below
++
++// The address put in lobbies for others to reach this PC.
++u32 ChooseAddress() {
++  if (Enabled() && g_file_upnp) {
++    const u32 external = MapPorts(RoutedAddress());
++    if (IsPublicAddress(external)) {
++      REXXAM_INFO("netplay: UPnP: ports forwarded, advertising the public address");
++      return external;
++    }
++    if (external) {
++      REXXAM_WARN("netplay: UPnP: the router is itself behind another router or the provider's");
++      UnmapPorts();
++    }
++  }
++  if (Enabled() && AddressSetting() == "public") {
++    const u32 seen = ServerSeesAddress();
++    if (IsPublicAddress(seen)) {
++      REXXAM_INFO("netplay: advertising the public address");
++      return seen;
++    }
++    REXXAM_WARN(
++        "netplay: the server did not see a public IPv4 address; write address=your.public.ip");
++  }
++  if (const u32 named = NamedAddress()) {
++    return named;
++  }
++  const u32 routed = Enabled() ? RoutedAddress() : 0;
++  return routed ? routed : 0x7F000001u;
 +}
 +
 +std::string AddressText() {
@@ -996,6 +1198,15 @@ new file mode 100644
 +  return Value(id, data);
 +}
 +
++u32 ServerSeesAddress() {
++  std::string response;
++  if (Request("GET", "/whoami", "", &response) != 200) {
++    return 0;
++  }
++  const json answer = json::parse(response, nullptr, false);
++  return answer.is_object() ? ParseAddress(answer.value("address", "")) : 0;
++}
++
 +void DeleteLobbies() {
 +  // The server matches lobbies by the caller's address as well as the MAC. A copy with its own
 +  // loopback address still connects from 127.0.0.1, so name the address it listed them under.
@@ -1065,6 +1276,7 @@ new file mode 100644
 +}
 +
 +void Leave() {
++  UnmapPorts();
 +  State& state = GetState();
 +  std::lock_guard lock(state.mutex);
 +  if (state.registered) {
@@ -1400,15 +1612,20 @@ new file mode 100644
 +}
 +
 +u32 LocalAddress() {
-+  if (const u32 named = NamedAddress()) {
-+    return named;
-+  }
-+  const u32 routed = Enabled() ? RoutedAddress() : 0;
-+  return routed ? routed : 0x7F000001u;
++  static const u32 address = ChooseAddress();
++  return address;
 +}
 +
-+bool HasLocalAddress() {
-+  return Enabled() && NamedAddress();
++u32 BindAddress() {
++  static const u32 address =
++      Enabled() && NamedAddress() && IsOwnAddress(NamedAddress()) ? NamedAddress() : 0;
++  return address;
++}
++
++u32 RouterAddress() {
++  static const u32 address =
++      Enabled() && !IsOwnAddress(LocalAddress()) ? LocalAddress() : 0;
++  return address;
 +}
 +
 +}  // namespace rex::xam::netplay
