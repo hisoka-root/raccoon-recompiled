@@ -86,6 +86,18 @@
       ]
     },
     {
+      "id": "sharpness",
+      "label": "Sharpness",
+      "help": "Strength of FSR 1 or CAS. Does nothing with smooth upscaling.",
+      "group": "Graphics",
+      "in": "args",
+      "choices": [
+        { "label": "Normal", "args": [] },
+        { "label": "Soft", "args": ["--gpu.xenos.present_cas_sharpness=0", "--gpu.xenos.present_fsr_sharpness_reduction=1"] },
+        { "label": "Strong", "args": ["--gpu.xenos.present_cas_sharpness=1", "--gpu.xenos.present_fsr_sharpness_reduction=0"] }
+      ]
+    },
+    {
       "id": "anisotropic",
       "label": "Texture Filtering",
       "help": "Keeps floors and walls sharp when seen at an angle.",
