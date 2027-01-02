@@ -10,11 +10,133 @@
       "help": "The folder with default.xex directly inside it. Disc images are not supported.",
       "formats": [{ "type": "folder" }],
       "check": { "file": "default.xex", "ids": ["4343081D"] }
+    },
+    {
+      "id": "dlc1",
+      "label": "DLC: Echo Six Prologue Mission",
+      "help": "Optional. The package file from your own Xbox 360: a long name with no extension.",
+      "role": "dlc",
+      "optional": true,
+      "formats": [{ "type": "file" }],
+      "check": { "ids": ["4343081D"] }
+    },
+    {
+      "id": "dlc2",
+      "label": "DLC: Raccoon City Weapon Stash",
+      "help": "Optional. The package file from your own Xbox 360: a long name with no extension.",
+      "role": "dlc",
+      "optional": true,
+      "formats": [{ "type": "file" }],
+      "check": { "ids": ["4343081D"] }
+    },
+    {
+      "id": "dlc3",
+      "label": "DLC: Raccoon City Weapon Stash + Wolfpack Costumes",
+      "help": "Optional. The package file from your own Xbox 360: a long name with no extension.",
+      "role": "dlc",
+      "optional": true,
+      "formats": [{ "type": "file" }],
+      "check": { "ids": ["4343081D"] }
+    },
+    {
+      "id": "dlc4",
+      "label": "DLC: Power Weapons + Wolfpack Costumes",
+      "help": "Optional. The package file from your own Xbox 360: a long name with no extension.",
+      "role": "dlc",
+      "optional": true,
+      "formats": [{ "type": "file" }],
+      "check": { "ids": ["4343081D"] }
+    },
+    {
+      "id": "dlc5",
+      "label": "DLC: Elite Weapons + Wolfpack Costumes",
+      "help": "Optional. The package file from your own Xbox 360: a long name with no extension.",
+      "role": "dlc",
+      "optional": true,
+      "formats": [{ "type": "file" }],
+      "check": { "ids": ["4343081D"] }
+    },
+    {
+      "id": "dlc6",
+      "label": "DLC: Renegade Weapons + Wolfpack Costumes",
+      "help": "Optional. The package file from your own Xbox 360: a long name with no extension.",
+      "role": "dlc",
+      "optional": true,
+      "formats": [{ "type": "file" }],
+      "check": { "ids": ["4343081D"] }
+    },
+    {
+      "id": "dlc7",
+      "label": "DLC: Classic Weapons",
+      "help": "Optional. The package file from your own Xbox 360: a long name with no extension.",
+      "role": "dlc",
+      "optional": true,
+      "formats": [{ "type": "file" }],
+      "check": { "ids": ["4343081D"] }
+    },
+    {
+      "id": "dlc8",
+      "label": "DLC: U.S.S. Wolfpack Uniforms",
+      "help": "Optional. The package file from your own Xbox 360: a long name with no extension.",
+      "role": "dlc",
+      "optional": true,
+      "formats": [{ "type": "file" }],
+      "check": { "ids": ["4343081D"] }
+    },
+    {
+      "id": "dlc9",
+      "label": "Other DLC (1)",
+      "help": "Optional. The package file from your own Xbox 360: a long name with no extension.",
+      "role": "dlc",
+      "optional": true,
+      "formats": [{ "type": "file" }],
+      "check": { "ids": ["4343081D"] }
+    },
+    {
+      "id": "dlc10",
+      "label": "Other DLC (2)",
+      "help": "Optional. The package file from your own Xbox 360: a long name with no extension.",
+      "role": "dlc",
+      "optional": true,
+      "formats": [{ "type": "file" }],
+      "check": { "ids": ["4343081D"] }
+    },
+    {
+      "id": "dlc11",
+      "label": "Other DLC (3)",
+      "help": "Optional. The package file from your own Xbox 360: a long name with no extension.",
+      "role": "dlc",
+      "optional": true,
+      "formats": [{ "type": "file" }],
+      "check": { "ids": ["4343081D"] }
+    },
+    {
+      "id": "dlc12",
+      "label": "Other DLC (4)",
+      "help": "Optional. The package file from your own Xbox 360: a long name with no extension.",
+      "role": "dlc",
+      "optional": true,
+      "formats": [{ "type": "file" }],
+      "check": { "ids": ["4343081D"] }
     }
   ],
   "start": {
     "program": ["raccoon_recompiled.exe"],
     "args": ["--game_data_root={input:game}"],
+    "env": {
+      "ORC_DLC_FILE_1": "{input:dlc1}",
+      "ORC_DLC_FILE_2": "{input:dlc2}",
+      "ORC_DLC_FILE_3": "{input:dlc3}",
+      "ORC_DLC_FILE_4": "{input:dlc4}",
+      "ORC_DLC_FILE_5": "{input:dlc5}",
+      "ORC_DLC_FILE_6": "{input:dlc6}",
+      "ORC_DLC_FILE_7": "{input:dlc7}",
+      "ORC_DLC_FILE_8": "{input:dlc8}",
+      "ORC_DLC_FILE_9": "{input:dlc9}",
+      "ORC_DLC_FILE_10": "{input:dlc10}",
+      "ORC_DLC_FILE_11": "{input:dlc11}",
+      "ORC_DLC_FILE_12": "{input:dlc12}"
+    },
     "opens": "game"
   },
   "prepare": {
@@ -38,6 +160,8 @@
     ]
   },
   "saves": ["{data}/B13EBABEBABEBABE"],
+  "folders": { "dlc": [{ "path": "{data}/dlc/" }] },
+  "actions": [{ "id": "dlc", "label": "Open DLC Folder", "open": "dlc" }],
   "settings": [
     {
       "id": "graphics_backend",

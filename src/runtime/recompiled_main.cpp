@@ -105,36 +105,59 @@ bool IsContentPackage(const std::filesystem::path& path) {
   return text == "LIVE" || text == "PIRS" || text == "CON ";
 }
 
+// The packages in the add-on folder, then the ones picked one by one in RecompLauncher, which
+// packaging/recomplauncher/recomplauncher.json passes as ORC_DLC_FILE_1 and up.
+std::vector<std::filesystem::path> FindAddOns(const std::filesystem::path& folder) {
+  std::vector<std::filesystem::path> found;
+  std::error_code error;
+  std::filesystem::recursive_directory_iterator it(folder, error);
+  for (; !error && it != std::filesystem::recursive_directory_iterator(); it.increment(error)) {
+    std::error_code type_error;
+    if (it->is_regular_file(type_error)) {
+      found.push_back(it->path());
+    }
+  }
+  constexpr int kPickedFiles = 16;
+  for (int i = 1; i <= kPickedFiles; ++i) {
+    const std::string name = "ORC_DLC_FILE_" + std::to_string(i);
+#ifdef _WIN32
+    const std::wstring wide(name.begin(), name.end());
+    std::filesystem::path picked = FolderFromEnvironment(wide.c_str());
+#else
+    std::filesystem::path picked = FolderFromEnvironment(name.c_str());
+#endif
+    if (!picked.empty()) {
+      found.push_back(std::move(picked));
+    }
+  }
+  return found;
+}
+
 // Installs the player's own add-on packages that are not installed yet. The SDK unpacks them
 // into its content folder and leaves the originals alone.
 // third_party/rexglue-sdk/include/rex/xam/content_manager.h (InstallContent).
 void InstallAddOns(rex::xam::IContentManager& content, const std::filesystem::path& folder) {
-  std::error_code error;
-  if (!std::filesystem::is_directory(folder, error)) {
-    return;
-  }
   std::set<std::string> installed;
   for (const auto& package : content.ListInstalledPackages()) {
     installed.insert(package.data.GetFileName());
   }
   int added = 0, failed = 0;
-  std::filesystem::recursive_directory_iterator it(folder, error);
-  for (; !error && it != std::filesystem::recursive_directory_iterator(); it.increment(error)) {
-    const std::u8string name = it->path().filename().u8string();
-    std::error_code type_error;
-    if (!it->is_regular_file(type_error) ||
-        installed.contains(std::string(name.begin(), name.end())) ||
-        !IsContentPackage(it->path())) {
+  const size_t before = installed.size();
+  for (const auto& path : FindAddOns(folder)) {
+    const std::u8string name = path.filename().u8string();
+    std::string key(name.begin(), name.end());
+    if (installed.contains(key) || !IsContentPackage(path)) {
       continue;
     }
-    if (auto result = content.InstallContent(it->path()); result) {
+    if (auto result = content.InstallContent(path); result) {
+      installed.insert(std::move(key));
       ++added;
     } else {
       ++failed;
       REXLOG_WARN("Add-on package not installed: {}", result.error().message);
     }
   }
-  REXLOG_INFO("Add-on packages: {} already installed, {} added, {} failed", installed.size(), added,
+  REXLOG_INFO("Add-on packages: {} already installed, {} added, {} failed", before, added,
               failed);
 }
 

@@ -78,6 +78,10 @@ Setup downloads about 600 MB of Microsoft's C++ and Windows libraries, under [Mi
 
 If you own downloadable content for the US Xbox 360 release, the game can use it. You need the package files from your own console. On an Xbox 360 drive they are normally in `Content\0000000000000000\4343081D\00000002\`, and have long names with no file extension.
 
+**With RecompLauncher**, either pick each package file in the game's Add-ons rows, or press **Open DLC Folder** and copy them all there.
+
+**Without a launcher:**
+
 1. Start the game once. It creates a `dlc` folder next to your saves.
 2. Copy the package files into that folder. Do not unpack or rename them.
 3. Start the game again. New packages are installed at startup.
@@ -88,7 +92,9 @@ Where the `dlc` folder is:
 |---|---|
 | Windows, by hand | `user\dlc` beside `raccoon_recompiled.exe` |
 | Linux AppImage | `~/.local/share/raccoon-recompiled/user/dlc` (or under `XDG_DATA_HOME`) |
-| RecompLauncher | `dlc` inside the folder it keeps this game's saves in. The game's log names it in the line `Add-on package folder`. |
+| RecompLauncher | The **Open DLC Folder** button |
+
+Once installed, a package stays installed even if you remove the file or clear its row.
 
 The Echo Six prologue, weapon and costume packs have been tried on Windows. Nemesis is a multiplayer mode and is not supported. No DLC is included with this project.
 

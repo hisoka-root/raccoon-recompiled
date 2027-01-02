@@ -85,6 +85,10 @@ class PackageLinuxTests(unittest.TestCase):
 
         program = ["RaccoonRecompiled-v1.2.3-Linux-x64.AppImage"]
         self.assertEqual(manifest["start"]["program"], program)
+        # The optional DLC pickers must survive on Linux, each with its own file.
+        picked = [entry["id"] for entry in manifest["inputs"] if entry.get("role") == "dlc"]
+        self.assertEqual(sorted(manifest["start"]["env"].values()),
+                         sorted(f"{{input:{name}}}" for name in picked))
         self.assertEqual(manifest["prepare"]["program"], program)
         self.assertEqual(manifest["prepare"]["done"], ["{install}/built/" + BUILT_PROGRAM])
         self.assertNotIn("options", manifest["prepare"])
