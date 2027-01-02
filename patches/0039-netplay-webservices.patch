@@ -1,0 +1,1227 @@
+# Experimental online play through an Xenia-WebServices server: lobbies, search, join and the
+# XNet calls a title makes to reach a host. Off unless netplay.server is set; offline behaviour is
+# unchanged. Windows only. Also makes XNetInAddrToString report success, which this title checks.
+# Session handling adapted from AdrianCassar/xenia-canary (netplay_canary_experimental), BSD
+# 3-Clause, Copyright (c) 2015 Ben Vanik and the Xenia netplay authors.
+# Upstream: the InAddrToString fix is a candidate; the rest is this project's.
+
+diff --git a/src/xam/app/xgi_app.cpp b/src/xam/app/xgi_app.cpp
+--- a/src/xam/app/xgi_app.cpp
++++ b/src/xam/app/xgi_app.cpp
+@@ -10,6 +10,7 @@
+  */
+ 
+ #include "xam/app/xam_apps.h"
++#include "xam/netplay.h"
+ #include <rex/logging/log_category.h>
+ #include "xam/categories.h"
+ #include <rex/kernel/heap.h>
+@@ -45,6 +46,7 @@
+       u32 context_value = args->context_value;
+       REXXAM_DEBUG("XGIUserSetContextEx({:08X}, {:08X}, {:08X})", user_index, context_id,
+                    context_value);
++      netplay::SetContext(membase_.TranslateVirtual<u8*>(0), user_index, context_id, context_value);
+       return kernel::X_E_SUCCESS;
+     }
+     case 0x000B0007: {
+@@ -62,6 +64,7 @@
+       u32 value_ptr = args->value_ptr;
+       REXXAM_DEBUG("XGIUserSetPropertyEx({:08X}, {:08X}, {}, {:08X})", user_index, property_id,
+                    value_size, value_ptr);
++      netplay::SetProperty(membase_.TranslateVirtual<u8*>(0), user_index, property_id, value_size, value_ptr);
+       return kernel::X_E_SUCCESS;
+     }
+     case 0x000B0008: {
+@@ -136,6 +139,8 @@
+           "{:08X})",
+           session_ptr, flags, num_slots_public, num_slots_private, user_xuid, session_info_ptr,
+           nonce_ptr);
++      netplay::CreateSession(membase_.TranslateVirtual<u8*>(0), session_ptr, flags, num_slots_public, num_slots_private,
++                             session_info_ptr, nonce_ptr);
+       return kernel::X_E_SUCCESS;
+     }
+     case 0x000B0011: {
+@@ -154,6 +159,7 @@
+       u64 session_nonce = args->session_nonce;
+ 
+       REXXAM_DEBUG("XGISessionDelete({:08X}, {:08X}, {:016X})", obj_ptr, flags, session_nonce);
++      netplay::DeleteSession(obj_ptr);
+ 
+       return kernel::X_E_SUCCESS;
+     }
+@@ -177,6 +183,9 @@
+       REXXAM_DEBUG("{}({:08X}, {}, {}, {:08X}, {:08X})",
+                    is_local ? "XGISessionJoinLocal" : "XGISessionJoinRemote", session_ptr,
+                    user_count, xuid_array_ptr, user_index_array, private_slots_array);
++      if (is_local) {
++        netplay::JoinLocal(session_ptr);
++      }
+       return kernel::X_E_SUCCESS;
+     }
+     case 0x000B0014: {
+@@ -245,6 +254,8 @@
+       REXXAM_DEBUG("XSessionSearch({}, {}, {}, {}, {}, {:08X}, {:08X}, {}, {:08X})", proc_index,
+                    user_index, num_results, num_props, num_ctx, props_ptr, ctx_ptr,
+                    results_buffer_size, search_results_ptr);
++      netplay::Search(membase_.TranslateVirtual<u8*>(0), proc_index, num_results, 1, num_props, num_ctx, props_ptr, ctx_ptr,
++                      results_buffer_size, search_results_ptr);
+       return kernel::X_E_SUCCESS;
+     }
+     case 0x000B0018: {
+@@ -265,6 +276,7 @@
+ 
+       REXXAM_DEBUG("XSessionModify({:08X}, {:08X}, {:08X}, {:08X})", obj_ptr, flags,
+                    max_public_slots, max_private_slots);
++      netplay::ModifySession(obj_ptr, flags, max_public_slots, max_private_slots);
+ 
+       return kernel::X_E_SUCCESS;
+     }
+@@ -298,6 +310,8 @@
+       REXXAM_DEBUG("XSessionSearchEx({}, {}, {}, {}, {}, {:08X}, {:08X}, {}, {:08X}, {})",
+                    proc_index, user_index, num_results, num_props, num_ctx, props_ptr, ctx_ptr,
+                    results_buffer_size, search_results_ptr, num_users);
++      netplay::Search(membase_.TranslateVirtual<u8*>(0), proc_index, num_results, num_users, num_props, num_ctx, props_ptr,
++                      ctx_ptr, results_buffer_size, search_results_ptr);
+ 
+       return kernel::X_E_SUCCESS;
+     }
+diff --git a/src/xam/xam_user.cpp b/src/xam/xam_user.cpp
+--- a/src/xam/xam_user.cpp
++++ b/src/xam/xam_user.cpp
+@@ -9,6 +9,7 @@
+  * @modified    Tom Clay, 2026 - Adapted for ReXGlue runtime
+  */
+ 
++#include "xam/netplay.h"
+ #include "xam/xam_state.h"
+ #include <cstring>
+ 
+@@ -42,6 +43,13 @@
+ 
+ using namespace rex::kernel;
+ 
++namespace {
++// The XUID the title sees.
++u64 TitleXuid(const UserProfile& profile) {
++  return netplay::Enabled() ? netplay::OnlineXuid() : profile.GetXUID();
++}
++}  // namespace
++
+ i32 XamUserGetXUID_entry(u32 user_index, u32 type_mask, MappedU64 xuid_ptr) {
+   REX_ASSERT(type_mask == 1 || type_mask == 2 || type_mask == 3 || type_mask == 4 ||
+              type_mask == 7);
+@@ -55,7 +63,7 @@
+       auto& user_profile = CurrentXAM().GetUserProfile();
+       auto type = user_profile.GetType() & type_mask;
+       if (type & (1 | 2 | 4)) {
+-        xuid = user_profile.GetXUID();
++        xuid = TitleXuid(user_profile);
+         result = kernel::X_E_SUCCESS;
+       }
+     }
+@@ -71,7 +79,7 @@
+   if (user_index < 4) {
+     if (user_index == 0) {
+       auto& user_profile = CurrentXAM().GetUserProfile();
+-      signin_state = user_profile.GetSigninState();
++      signin_state = netplay::Enabled() ? 2 : user_profile.GetSigninState();
+     }
+   }
+   return signin_state;
+@@ -99,8 +107,8 @@
+   }
+ 
+   auto& user_profile = CurrentXAM().GetUserProfile();
+-  info->xuid = user_profile.GetXUID();
+-  info->signin_state = user_profile.GetSigninState();
++  info->xuid = TitleXuid(user_profile);
++  info->signin_state = netplay::Enabled() ? 2 : user_profile.GetSigninState();
+   rex::string::CopyTruncating(info->name, user_profile.GetName(), rex::CountOf(info->name));
+   return kernel::X_E_SUCCESS;
+ }
+@@ -213,7 +221,7 @@
+       CurrentTitle().membase.HostToGuestVirtual(buffer), buffer, buffer_size, needed_header_size);
+   for (u32 x = 0; x < xuid_entries; ++x) {
+     const u64 xuid = by_xuid ? static_cast<u64>(xuids[x]) : 0;
+-    const bool own_profile = !by_xuid || xuid == user_profile.GetXUID();
++    const bool own_profile = !by_xuid || xuid == TitleXuid(user_profile);
+     for (u32 n = 0; n < setting_count; ++n) {
+       u32 setting_id = setting_ids[n];
+       rex::xam::UserProfile::Setting* setting =
+@@ -338,7 +346,7 @@
+     }
+   }
+ 
+-  *out_value = 0;
++  *out_value = netplay::Enabled() ? 1 : 0;
+   return kernel::X_ERROR_SUCCESS;
+ }
+ 
+diff --git a/src/xam/CMakeLists.txt b/src/xam/CMakeLists.txt
+--- a/src/xam/CMakeLists.txt
++++ b/src/xam/CMakeLists.txt
+@@ -10,6 +10,7 @@
+     content_manager.cpp
+     content_package.cpp
+     user_profile.cpp
++    netplay.cpp
+     xam_module.cpp
+     xam_avatar.cpp
+     xam_content.cpp
+diff --git a/src/xam/xam_net.cpp b/src/xam/xam_net.cpp
+--- a/src/xam/xam_net.cpp
++++ b/src/xam/xam_net.cpp
+@@ -9,6 +9,8 @@
+  * @modified    Tom Clay, 2026 - Adapted for ReXGlue runtime
+  */
+ 
++#include "xam/netplay.h"
++#include <format>
+ #include <algorithm>
+ #include <bit>
+ #include <cstring>
+@@ -307,6 +309,13 @@
+   return 0;
+ }
+ 
++// A copy bound to its own address no longer hears what it sends itself at 127.0.0.1.
++void UseLocalAddress(N_XSOCKADDR_IN* to) {
++  if (netplay::HasLocalAddress() && to->sin_addr == 0x7F000001u) {
++    to->sin_addr = netplay::LocalAddress();
++  }
++}
++
+ u32 NetDll_WSAGetLastError_entry() {
+   return CurrentThread().GetLastError();
+ }
+@@ -471,6 +480,7 @@
+   }
+ 
+   N_XSOCKADDR_IN native_to(to_ptr);
++  UseLocalAddress(&native_to);
+   const int sent =
+       socket->SendTo(combined_buffer_mem.data(), combined_buffer_size, flags, &native_to, to_len);
+   const u32 error = sent == -1 ? CallError(*socket) : 0;
+@@ -630,6 +640,16 @@
+ 
+   std::memset(addr_ptr->abOnline, 0, 20);
+ 
++  if (netplay::Enabled()) {
++    // Online, with the address and hardware address the session listings carry.
++    addr_ptr->ina.s_addr = htonl(netplay::LocalAddress());
++    addr_ptr->inaOnline.s_addr = htonl(netplay::LocalAddress());
++    addr_ptr->wPortOnline = 36020;
++    netplay::WriteMac(addr_ptr->abEnet);
++    return XnAddrStatus::kXNetGetXNAddrStatic | XnAddrStatus::kXNetGetXNAddrGateway |
++           XnAddrStatus::kXNetGetXNAddrDNS | XnAddrStatus::kXNetGetXNAddrOnline;
++  }
++
+   return XnAddrStatus::kXNetGetXNAddrStatic;
+ }
+ 
+@@ -646,9 +666,17 @@
+   return 1;
+ }
+ 
+-void NetDll_XNetInAddrToString_entry([[maybe_unused]] u32 caller, [[maybe_unused]] u32 in_addr,
++// The title treats anything but 0 as a failure and drops the host.
++u32 NetDll_XNetInAddrToString_entry([[maybe_unused]] u32 caller, u32 in_addr,
+                                      MappedString string_out, u32 string_size) {
++  if (netplay::Enabled()) {
++    const std::string text = std::format("{}.{}.{}.{}", in_addr >> 24, (in_addr >> 16) & 255,
++                                         (in_addr >> 8) & 255, in_addr & 255);
++    rex::string::CopyTruncating(string_out, text, string_size);
++    return 0;
++  }
+   rex::string::CopyTruncating(string_out, "666.666.666.666", string_size);
++  return 1;
+ }
+ 
+ u32 NetDll_XNetXnAddrToInAddr_entry([[maybe_unused]] u32 caller, GuestPtrT<XNADDR> xn_addr,
+@@ -713,6 +741,11 @@
+   return 0;
+ }
+ 
++// XNQOSINFO flags.
++constexpr u8 kQosComplete = 0x01;
++constexpr u8 kQosContacted = 0x02;
++constexpr u8 kQosDataReceived = 0x08;
++
+ u32 NetDll_XNetQosServiceLookup_entry([[maybe_unused]] u32 caller, [[maybe_unused]] u32 flags,
+                                       u32 event_handle, MappedU32 pqos) {
+   // Titles read pqos even after a failure, so always set it.
+@@ -734,14 +767,104 @@
+ 
+ u32 NetDll_XNetQosRelease_entry([[maybe_unused]] u32 caller, GuestPtrT<XNQOS> qos) {
+   REX_XAM_REQUIRE_NONNULL(qos);
++  XNQOSINFO* info = qos->info;
++  for (u32 i = 0; i < qos->count; ++i) {
++    if ((info[i].flags & kQosDataReceived) && info[i].data_ptr) {
++      CurrentTitle().heap.SystemHeapFree(info[i].data_ptr);
++    }
++  }
+   CurrentTitle().heap.SystemHeapFree(qos.GetGuestAddress());
+   return 0;
+ }
+ 
+-u32 NetDll_XNetQosListen_entry([[maybe_unused]] u32 caller, [[maybe_unused]] MappedVoid id,
+-                               [[maybe_unused]] MappedVoid data, [[maybe_unused]] u32 data_size,
+-                               [[maybe_unused]] u32 r7, [[maybe_unused]] u32 flags) {
+-  return kernel::X_ERROR_FUNCTION_FAILED;
++u32 NetDll_XNetQosListen_entry([[maybe_unused]] u32 caller, MappedVoid id, MappedVoid data,
++                               u32 data_size, [[maybe_unused]] u32 bits_per_second, u32 flags) {
++  if (!netplay::Enabled()) {
++    return kernel::X_ERROR_FUNCTION_FAILED;
++  }
++  REXXAM_DEBUG("netplay: XNetQosListen flags={:X} size={} id={} data={}", flags, data_size,
++              bool(id), bool(data));
++  constexpr u32 kSetData = 0x04;
++  if ((flags & kSetData) && id && data && data_size && data_size <= 4096) {
++    netplay::PublishQos(netplay::SessionId(reinterpret_cast<const u8*>(id.GetHostPtr())),
++                        reinterpret_cast<const u8*>(data.GetHostPtr()), data_size);
++  }
++  return 0;
++}
++
++// The host answers through the server, so the times and speeds reported are made up.
++u32 NetDll_XNetQosLookup_entry([[maybe_unused]] u32 caller, u32 address_count,
++                               [[maybe_unused]] u32 addresses_ptr, u32 ids_ptr,
++                               [[maybe_unused]] u32 keys_ptr, u32 gateway_count,
++                               [[maybe_unused]] u32 gateways_ptr,
++                               [[maybe_unused]] u32 service_ids_ptr, u32 probes,
++                               [[maybe_unused]] u32 bits_per_second, [[maybe_unused]] u32 flags,
++                               u32 event_handle, MappedU32 pqos) {
++  const u32 count = address_count + gateway_count;
++  if (!netplay::Enabled() || !pqos || count > 64) {
++    return 1;
++  }
++  auto& title = CurrentTitle();
++  const u32 size = 8 + std::max(count, 1u) * u32(sizeof(XNQOSINFO));
++  const u32 qos_guest = title.heap.SystemHeapAlloc(size);
++  auto* qos = title.membase.TranslateVirtual<XNQOS*>(qos_guest);
++  std::memset(qos, 0, size);
++  qos->count = count;
++  XNQOSINFO* info = qos->info;
++  for (u32 i = 0; i < count; ++i) {
++    info[i].flags = kQosComplete;
++    std::string reply;
++    if (i < address_count && ids_ptr) {
++      const u32 id_ptr = *title.membase.TranslateVirtual<be_u32*>(ids_ptr + i * 4);
++      if (!netplay::FetchQos(netplay::SessionId(title.membase.TranslateVirtual<u8*>(id_ptr)),
++                             &reply)) {
++        continue;
++      }
++    }
++    info[i].flags = kQosComplete | kQosContacted;
++    info[i].xmit_count = u16(std::max(probes, 1u));
++    info[i].recv_count = u16(std::max(probes, 1u));
++    info[i].rtt_min_in_msecs = 10;
++    info[i].rtt_med_in_msecs = 10;
++    info[i].up_bits_per_sec = 5 * 1024 * 1024;
++    info[i].down_bits_per_sec = 5 * 1024 * 1024;
++    if (!reply.empty() && reply.size() <= 4096) {
++      const u32 data_guest = title.heap.SystemHeapAlloc(u32(reply.size()));
++      std::memcpy(title.membase.TranslateVirtual<u8*>(data_guest), reply.data(), reply.size());
++      info[i].data_ptr = data_guest;
++      info[i].data_len = u16(reply.size());
++      info[i].flags |= kQosDataReceived;
++    }
++  }
++  *pqos = qos_guest;
++  if (event_handle) {
++    if (auto event = title.objects.Get<kernel::IGuestEvent>(event_handle)) {
++      event->Set();
++    }
++  }
++  return 0;
++}
++
++// The keys only matter for Live's encryption; the address is the one the session was listed with.
++u32 NetDll_XNetRegisterKey_entry([[maybe_unused]] u32 caller, [[maybe_unused]] u32 id_ptr,
++                                 [[maybe_unused]] u32 key_ptr) {
++  return netplay::Enabled() ? 0 : 1;
++}
++
++u32 NetDll_XNetUnregisterKey_entry([[maybe_unused]] u32 caller, [[maybe_unused]] u32 id_ptr) {
++  return netplay::Enabled() ? 0 : 1;
++}
++
++u32 NetDll_XNetUnregisterInAddr_entry([[maybe_unused]] u32 caller, [[maybe_unused]] u32 address) {
++  return netplay::Enabled() ? 0 : 1;
++}
++
++u32 NetDll_XNetConnect_entry([[maybe_unused]] u32 caller, [[maybe_unused]] u32 address) {
++  return netplay::Enabled() ? 0 : 1;
++}
++
++u32 NetDll_XNetGetConnectStatus_entry([[maybe_unused]] u32 caller, [[maybe_unused]] u32 address) {
++  return netplay::Enabled() ? 2 : 1;  // XNET_CONNECT_STATUS_CONNECTED
+ }
+ 
+ u32 NetDll_inet_addr_entry(MappedString addr_ptr) {
+@@ -878,6 +1001,10 @@
+   }
+ 
+   N_XSOCKADDR_IN native_name(name);
++  // Copies sharing a PC each take the same port on their own address.
++  if (netplay::HasLocalAddress() && native_name.sin_addr == 0) {
++    native_name.sin_addr = netplay::LocalAddress();
++  }
+ 
+   kernel::X_STATUS status = socket->Bind(&native_name, namelen);
+   // A host can refuse a port below 1024 to a process without privileges: Linux does for every
+@@ -1210,6 +1337,7 @@
+   }
+ 
+   N_XSOCKADDR_IN native_to(to_ptr);
++  UseLocalAddress(&native_to);
+   const int ret = socket->SendTo(buf_ptr, buf_len, flags, &native_to, to_len);
+   if (ret == -1) {
+     SetCallError(*socket);
+@@ -1261,6 +1389,12 @@
+ REX_XAM_BODY(__imp__NetDll_XNetQosServiceLookup, rex::xam::NetDll_XNetQosServiceLookup_entry)
+ REX_XAM_BODY(__imp__NetDll_XNetQosRelease, rex::xam::NetDll_XNetQosRelease_entry)
+ REX_XAM_BODY(__imp__NetDll_XNetQosListen, rex::xam::NetDll_XNetQosListen_entry)
++REX_XAM_BODY(__imp__NetDll_XNetQosLookup, rex::xam::NetDll_XNetQosLookup_entry)
++REX_XAM_BODY(__imp__NetDll_XNetRegisterKey, rex::xam::NetDll_XNetRegisterKey_entry)
++REX_XAM_BODY(__imp__NetDll_XNetUnregisterKey, rex::xam::NetDll_XNetUnregisterKey_entry)
++REX_XAM_BODY(__imp__NetDll_XNetUnregisterInAddr, rex::xam::NetDll_XNetUnregisterInAddr_entry)
++REX_XAM_BODY(__imp__NetDll_XNetConnect, rex::xam::NetDll_XNetConnect_entry)
++REX_XAM_BODY(__imp__NetDll_XNetGetConnectStatus, rex::xam::NetDll_XNetGetConnectStatus_entry)
+ REX_XAM_BODY(__imp__NetDll_inet_addr, rex::xam::NetDll_inet_addr_entry)
+ REX_XAM_BODY(__imp__NetDll_socket, rex::xam::NetDll_socket_entry)
+ REX_XAM_BODY(__imp__NetDll_closesocket, rex::xam::NetDll_closesocket_entry)
+diff --git a/src/kernel/xam/xam_stub.cpp b/src/kernel/xam/xam_stub.cpp
+--- a/src/kernel/xam/xam_stub.cpp
++++ b/src/kernel/xam/xam_stub.cpp
+@@ -1174,25 +1174,19 @@
+ REX_EXPORT_STUB(__imp__NetDll_XHttpShutdown);
+ REX_EXPORT_STUB(__imp__NetDll_XHttpStartup);
+ REX_EXPORT_STUB(__imp__NetDll_XHttpWriteData);
+-REX_EXPORT_STUB(__imp__NetDll_XNetConnect);
+ REX_EXPORT_STUB(__imp__NetDll_XNetCreateKey);
+ REX_EXPORT_STUB(__imp__NetDll_XNetDnsReverseLookup);
+ REX_EXPORT_STUB(__imp__NetDll_XNetDnsReverseRelease);
+ REX_EXPORT_STUB(__imp__NetDll_XNetGetBroadcastVersionStatus);
+-REX_EXPORT_STUB(__imp__NetDll_XNetGetConnectStatus);
+ REX_EXPORT_STUB(__imp__NetDll_XNetGetSystemLinkPort);
+ REX_EXPORT_STUB(__imp__NetDll_XNetGetXnAddrPlatform);
+ REX_EXPORT_STUB(__imp__NetDll_XNetInAddrToServer);
+ REX_EXPORT_STUB(__imp__NetDll_XNetQosGetListenStats);
+-REX_EXPORT_STUB(__imp__NetDll_XNetQosLookup);
+-REX_EXPORT_STUB(__imp__NetDll_XNetRegisterKey);
+ REX_EXPORT_STUB(__imp__NetDll_XNetReplaceKey);
+ REX_EXPORT_STUB(__imp__NetDll_XNetServerToInAddr);
+ REX_EXPORT_STUB(__imp__NetDll_XNetSetOpt);
+ REX_EXPORT_STUB(__imp__NetDll_XNetStartupEx);
+ REX_EXPORT_STUB(__imp__NetDll_XNetTsAddrToInAddr);
+-REX_EXPORT_STUB(__imp__NetDll_XNetUnregisterInAddr);
+-REX_EXPORT_STUB(__imp__NetDll_XNetUnregisterKey);
+ REX_EXPORT_STUB(__imp__NetDll_XmlDownloadContinue);
+ REX_EXPORT_STUB(__imp__NetDll_XmlDownloadGetParseTime);
+ REX_EXPORT_STUB(__imp__NetDll_XmlDownloadGetReceivedDataSize);
+diff --git a/src/kernel/xam/xam_forwards.cpp b/src/kernel/xam/xam_forwards.cpp
+--- a/src/kernel/xam/xam_forwards.cpp
++++ b/src/kernel/xam/xam_forwards.cpp
+@@ -47,6 +47,12 @@
+ REX_XAM_FORWARD(__imp__NetDll_XNetInAddrToString)
+ REX_XAM_FORWARD(__imp__NetDll_XNetInAddrToXnAddr)
+ REX_XAM_FORWARD(__imp__NetDll_XNetQosListen)
++REX_XAM_FORWARD(__imp__NetDll_XNetQosLookup)
++REX_XAM_FORWARD(__imp__NetDll_XNetRegisterKey)
++REX_XAM_FORWARD(__imp__NetDll_XNetUnregisterKey)
++REX_XAM_FORWARD(__imp__NetDll_XNetUnregisterInAddr)
++REX_XAM_FORWARD(__imp__NetDll_XNetConnect)
++REX_XAM_FORWARD(__imp__NetDll_XNetGetConnectStatus)
+ REX_XAM_FORWARD(__imp__NetDll_XNetQosRelease)
+ REX_XAM_FORWARD(__imp__NetDll_XNetQosServiceLookup)
+ REX_XAM_FORWARD(__imp__NetDll_XNetRandom)
+diff --git a/src/xam/xam_module.cpp b/src/xam/xam_module.cpp
+--- a/src/xam/xam_module.cpp
++++ b/src/xam/xam_module.cpp
+@@ -57,12 +57,18 @@
+ Result<void> XAMModule::Connect(IInterfaceFactory& factory) {
+   settings_ = factory.Get<ISettingsRegistry>();
+   logger_ = factory.Get<ILogger>();
++  if (auto added = settings_->Register(netplay_settings_); !added) {
++    return added;
++  }
++  netplay::SetSettings(&netplay_settings_);
+   return logger_->AddCategories(log::kXAMLog);
+ }
+ 
+ void XAMModule::Disconnect() {
+   logger_->RemoveCategories(log::kXAMLog);
+   logger_ = nullptr;
++  netplay::SetSettings(nullptr);
++  settings_->Unregister(netplay_settings_);
+   settings_ = nullptr;
+ }
+ 
+diff --git a/src/xam/xam_module.h b/src/xam/xam_module.h
+--- a/src/xam/xam_module.h
++++ b/src/xam/xam_module.h
+@@ -22,6 +22,7 @@
+ #include <rex/xam/title_lifecycle.h>
+ 
+ #include "xam/categories.h"
++#include "xam/netplay.h"
+ #include "xam/xam_title_lifecycle.h"
+ #include "xam/xam_bodies.h"
+ 
+@@ -56,6 +57,7 @@
+   XAMTitleLifecycle events_;
+   XAMLanguage language_;
+   XAMExports exports_;
++  netplay::NetplaySettings netplay_settings_;
+   ISettingsRegistry* settings_ = nullptr;
+   ILogger* logger_ = nullptr;
+ };
+diff --git a/src/xam/netplay.h b/src/xam/netplay.h
+new file mode 100644
+--- /dev/null
++++ b/src/xam/netplay.h
+@@ -0,0 +1,57 @@
++// Online play through an Xenia-WebServices server. Off unless netplay.server is set. Windows only.
++// Session handling adapted from AdrianCassar/xenia-canary (netplay), BSD 3-Clause,
++// Copyright (c) 2015 Ben Vanik and the Xenia netplay authors.
++#pragma once
++
++#include <string>
++
++#include <rex/platform.h>
++#include <rex/setting.h>
++#include <rex/types.h>
++
++namespace rex::xam::netplay {
++
++class NetplaySettings final : public SettingOwner {
++ public:
++  REX_SETTING(std::string, server, "",
++              "Experimental online play: host:port of an Xenia-WebServices server. Empty is offline",
++              kInitOnly);
++  REX_SETTING(std::string, address, "",
++              "This machine's IPv4 address for online play, empty for 127.0.0.1", kInitOnly);
++
++  NetplaySettings() : SettingOwner("netplay") {}
++};
++
++// The settings the module registered, null when it is not connected.
++void SetSettings(const NetplaySettings* settings);
++
++bool Enabled();
++// The XUID the title sees while online. Saves stay under the profile's own XUID.
++u64 OnlineXuid();
++// netplay.address, or 127.0.0.1. Host byte order.
++u32 LocalAddress();
++// True when netplay.address names this copy's address; its sockets then bind to it.
++bool HasLocalAddress();
++std::string Gamertag();
++
++// base is the guest memory base for the addresses below.
++void SetContext(u8* base, u32 user_index, u32 context_id, u32 context_value);
++void SetProperty(u8* base, u32 user_index, u32 property_id, u32 value_size, u32 value_ptr);
++void CreateSession(u8* base, u32 session_ptr, u32 flags, u32 public_slots, u32 private_slots,
++                   u32 session_info_ptr, u32 nonce_ptr);
++void DeleteSession(u32 session_ptr);
++void ModifySession(u32 session_ptr, u32 flags, u32 public_slots, u32 private_slots);
++void JoinLocal(u32 session_ptr);
++void Search(u8* base, u32 proc_index, u32 max_results, u32 num_users, u32 num_props, u32 num_ctx,
++            u32 props_ptr, u32 ctx_ptr, u32 buffer_size, u32 results_ptr);
++
++// Connection check: the host publishes a reply for its session, a joining copy reads it.
++void PublishQos(u64 session_id, const u8* data, u32 size);
++// False when the host has published nothing; data may be empty either way.
++bool FetchQos(u64 session_id, std::string* data);
++u64 SessionId(const u8* id);  // the 8 bytes of an XNKID
++
++// This copy's 6-byte hardware address.
++void WriteMac(u8* out);
++
++}  // namespace rex::xam::netplay
+diff --git a/src/xam/netplay.cpp b/src/xam/netplay.cpp
+new file mode 100644
+--- /dev/null
++++ b/src/xam/netplay.cpp
+@@ -0,0 +1,681 @@
++// Online play through an Xenia-WebServices server. Off unless netplay.server is set. Windows only.
++// Session handling adapted from AdrianCassar/xenia-canary (netplay), BSD 3-Clause,
++// Copyright (c) 2015 Ben Vanik and the Xenia netplay authors.
++
++#include "xam/netplay.h"
++
++#include <algorithm>
++#include <array>
++#include <atomic>
++#include <chrono>
++#include <cstdio>
++#include <cstdlib>
++#include <cstring>
++#include <filesystem>
++#include <format>
++#include <map>
++#include <mutex>
++#include <random>
++#include <vector>
++
++#include <rex/logging/log_category.h>
++#include <rex/xam/content_manager.h>
++
++#include "../../thirdparty/inja/third_party/include/nlohmann/json.hpp"
++#include "xam/categories.h"
++#include "xam/xam_state.h"
++
++#if REX_PLATFORM_WIN32
++#include <windows.h>
++#include <winhttp.h>
++#pragma comment(lib, "winhttp.lib")
++#endif
++
++namespace rex::xam::netplay {
++
++namespace {
++
++using json = nlohmann::json;
++
++constexpr u32 kFlagHost = 0x1;
++constexpr u16 kPort = 36020;
++
++struct Session {
++  u64 id = 0;
++  u32 flags = 0;
++  bool hosted = false;
++};
++
++struct State {
++  std::recursive_mutex mutex;
++  std::map<u32, Session> sessions;  // by guest session object
++  // Serialized as the server reads them: id (host order), the 16 bytes of X_USER_DATA, then the
++  // bytes of a string or binary value.
++  std::map<u32, std::vector<u8>> values;
++  bool registered = false;
++};
++State& GetState() {
++  static State state;
++  return state;
++}
++
++// sscanf and fopen are used for plain text only.
++#pragma clang diagnostic push
++#pragma clang diagnostic ignored "-Wdeprecated-declarations"
++const NetplaySettings* g_netplay_settings = nullptr;
++
++// Empty when offline. Read once: the settings are fixed after startup.
++const std::string& Server() {
++  static const std::string server =
++      g_netplay_settings ? g_netplay_settings->server.Get() : std::string();
++  return server;
++}
++
++// Zero when unset or not a dotted address.
++u32 NamedAddress() {
++  static const u32 address = [] {
++    unsigned a = 0, b = 0, c = 0, d = 0;
++    const std::string text =
++        g_netplay_settings ? g_netplay_settings->address.Get() : std::string();
++    if (std::sscanf(text.c_str(), "%u.%u.%u.%u", &a, &b, &c, &d) != 4 || a > 255 || b > 255 ||
++        c > 255 || d > 255) {
++      return 0u;
++    }
++    return u32(a << 24 | b << 16 | c << 8 | d);
++  }();
++  return address;
++}
++
++std::string AddressText() {
++  const u32 address = LocalAddress();
++  return std::format("{}.{}.{}.{}", address >> 24, (address >> 16) & 255, (address >> 8) & 255,
++                     address & 255);
++}
++
++// Kept in netplay_id.txt in the user data folder, made on first use.
++u64 MachineNumber() {
++  static const u64 number = [] {
++    unsigned long long stored = 0;
++    const std::filesystem::path root = CurrentTitle().user_data_root;
++    if (!root.empty()) {
++      std::error_code ignored;
++      std::filesystem::create_directories(root, ignored);
++    }
++    const std::string path = (root / "netplay_id.txt").string();
++    if (FILE* file = std::fopen(path.c_str(), "r")) {
++      if (std::fscanf(file, "%llx", &stored) != 1) {
++        stored = 0;
++      }
++      std::fclose(file);
++    }
++    if (!(stored & 0xFFFFFFFFFFull)) {
++      std::random_device random;
++      stored = ((u64(random()) << 32) | random()) & 0xFFFFFFFFFFull;
++      if (FILE* file = std::fopen(path.c_str(), "w")) {
++        std::fprintf(file, "%010llx\n", stored);
++        std::fclose(file);
++      }
++    }
++    return u64(stored) & 0xFFFFFFFFFFull;
++  }();
++  return number;
++}
++#pragma clang diagnostic pop
++
++// Locally administered MAC address.
++u64 MacNumber() {
++  return 0x020000000000ull | MachineNumber();
++}
++std::string Mac() {
++  return std::format("{:012X}", MacNumber());
++}
++std::string Hex(u64 value) {
++  return std::format("{:016X}", value);
++}
++
++// The title waits on these calls, so an unreachable server is left alone for a while: one
++// timeout rather than one for every request.
++constexpr auto kRetryAfter = std::chrono::seconds(20);
++std::atomic<std::chrono::steady_clock::rep> g_retry_at{0};
++
++// Returns the HTTP status, 0 when the server cannot be reached.
++int Request(const char* method, const std::string& path, const std::string& body,
++            std::string* response = nullptr, const wchar_t* type = L"Content-Type: application/json") {
++  int status = 0;
++  if (std::chrono::steady_clock::now().time_since_epoch().count() < g_retry_at.load()) {
++    return status;
++  }
++#if REX_PLATFORM_WIN32
++  const std::string& server = Server();
++  const size_t colon = server.find(':');
++  const std::wstring host(server.begin(), server.begin() + std::min(colon, server.size()));
++  const int port = colon == std::string::npos ? 36000 : std::atoi(server.c_str() + colon + 1);
++  const std::wstring wide_path(path.begin(), path.end());
++  const std::wstring wide_method(method, method + std::strlen(method));
++  HINTERNET session = WinHttpOpen(L"rexglue", WINHTTP_ACCESS_TYPE_NO_PROXY, nullptr, nullptr, 0);
++  HINTERNET connection = nullptr;
++  HINTERNET request = nullptr;
++  if (session) {
++    WinHttpSetTimeouts(session, 2000, 2000, 3000, 3000);
++    connection = WinHttpConnect(session, host.c_str(), INTERNET_PORT(port), 0);
++  }
++  if (connection) {
++    request = WinHttpOpenRequest(connection, wide_method.c_str(), wide_path.c_str(), nullptr,
++                                 nullptr, nullptr, 0);
++  }
++  if (request &&
++      WinHttpSendRequest(request, type, DWORD(-1),
++                         const_cast<char*>(body.data()), DWORD(body.size()), DWORD(body.size()),
++                         0) &&
++      WinHttpReceiveResponse(request, nullptr)) {
++    DWORD code = 0, size = sizeof(code);
++    WinHttpQueryHeaders(request, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, nullptr,
++                        &code, &size, nullptr);
++    status = int(code);
++    std::string text;
++    char buffer[4096];
++    DWORD read = 0;
++    while (WinHttpReadData(request, buffer, sizeof(buffer), &read) && read) {
++      text.append(buffer, read);
++    }
++    if (response) {
++      *response = std::move(text);
++    }
++  }
++  for (HINTERNET handle : {request, connection, session}) {
++    if (handle) {
++      WinHttpCloseHandle(handle);
++    }
++  }
++#endif
++  REXXAM_INFO("netplay: {} {} -> {}", method, path, status);
++  if (!status) {
++    REXXAM_WARN("netplay: no answer from {}; playing offline for {} s", Server(),
++                kRetryAfter.count());
++    g_retry_at = (std::chrono::steady_clock::now() + kRetryAfter).time_since_epoch().count();
++  }
++  return status;
++}
++
++constexpr char kBase64[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
++
++std::string Encode(const u8* data, size_t size) {
++  std::string text;
++  for (size_t i = 0; i < size; i += 3) {
++    u32 chunk = u32(data[i]) << 16;
++    if (i + 1 < size) {
++      chunk |= u32(data[i + 1]) << 8;
++    }
++    if (i + 2 < size) {
++      chunk |= data[i + 2];
++    }
++    text += kBase64[chunk >> 18];
++    text += kBase64[(chunk >> 12) & 63];
++    text += i + 1 < size ? kBase64[(chunk >> 6) & 63] : '=';
++    text += i + 2 < size ? kBase64[chunk & 63] : '=';
++  }
++  return text;
++}
++
++std::vector<u8> Decode(const std::string& text) {
++  std::vector<u8> data;
++  u32 chunk = 0;
++  int bits = 0;
++  for (char c : text) {
++    const char* at = c ? std::strchr(kBase64, c) : nullptr;
++    if (!at) {
++      break;
++    }
++    chunk = (chunk << 6) | u32(at - kBase64);
++    bits += 6;
++    if (bits >= 8) {
++      bits -= 8;
++      data.push_back(u8(chunk >> bits));
++    }
++  }
++  return data;
++}
++
++u32 Load32(const u8* base, u32 address) {
++  u32 value;
++  std::memcpy(&value, base + address, 4);
++  return __builtin_bswap32(value);
++}
++void Store32(u8* base, u32 address, u32 value) {
++  value = __builtin_bswap32(value);
++  std::memcpy(base + address, &value, 4);
++}
++void Store64(u8* base, u32 address, u64 value) {
++  value = __builtin_bswap64(value);
++  std::memcpy(base + address, &value, 8);
++}
++u64 Load64(const u8* base, u32 address) {
++  u64 value;
++  std::memcpy(&value, base + address, 8);
++  return __builtin_bswap64(value);
++}
++
++// data: the 16 bytes of an X_USER_DATA as the guest holds them.
++std::vector<u8> Value(u32 id, const u8* data, const u8* extra = nullptr, u32 extra_size = 0) {
++  std::vector<u8> value(20);
++  std::memcpy(value.data(), &id, 4);
++  std::memcpy(value.data() + 4, data, 16);
++  if (extra_size) {
++    value.insert(value.end(), extra, extra + extra_size);
++  }
++  return value;
++}
++// A string or binary value: the union holds the size, the pointer is filled in where it is read.
++std::vector<u8> Variable(u32 id, const u8* bytes, u32 size) {
++  u8 data[16] = {};
++  data[0] = u8(id >> 28);
++  const u32 big = __builtin_bswap32(size);
++  std::memcpy(data + 8, &big, 4);
++  return Value(id, data, bytes, size);
++}
++std::vector<u8> Context(u32 id, u32 context_value) {
++  u8 data[16] = {};
++  const u32 big = __builtin_bswap32(context_value);
++  std::memcpy(data + 8, &big, 4);
++  return Value(id, data);
++}
++
++void Register() {
++  State& state = GetState();
++  if (state.registered) {
++    return;
++  }
++  const json player = {{"xuid", Hex(OnlineXuid())},
++                       {"gamertag", Gamertag()},
++                       {"machineId", Hex(0xFA00000000000000ull | MacNumber())},
++                       {"hostAddress", AddressText()},
++                       {"macAddress", Mac()}};
++  state.registered = Request("POST", "/players", player.dump()) == 201;
++  // The server matches lobbies by the caller's address as well as the MAC. A copy with its own
++  // loopback address still connects from 127.0.0.1, so name the address it listed them under.
++  const std::string local = AddressText();
++  const std::wstring from = L"X-Forwarded-For: " + std::wstring(local.begin(), local.end());
++  Request("DELETE", "/DeleteSessions/" + Mac(), "", nullptr, from.c_str());
++
++  // Live adds the host's ID and name to every listing, and the title reads the name.
++  constexpr u32 kGamerPuid = 0x20008107, kGamerHostname = 0x40008109;
++  u8 puid[16] = {};
++  puid[0] = 2;
++  const u64 big_xuid = __builtin_bswap64(OnlineXuid());
++  std::memcpy(puid + 8, &big_xuid, 8);
++  state.values[kGamerPuid] = Value(kGamerPuid, puid);
++  std::vector<u8> name;
++  for (char c : Gamertag()) {
++    name.push_back(0);
++    name.push_back(u8(c));
++  }
++  name.push_back(0);
++  name.push_back(0);
++  state.values[kGamerHostname] = Variable(kGamerHostname, name.data(), u32(name.size()));
++}
++
++std::string SessionPath(u64 id) {
++  return std::format("/title/{:08X}/sessions/{:016x}", CurrentXAM().GetContentManager().GetTitleID(),
++                     id);
++}
++
++// The server only lists sessions that have contexts and properties.
++void Publish(const Session& session) {
++  json list = json::array();
++  for (const auto& [id, value] : GetState().values) {
++    list.push_back(Encode(value.data(), value.size()));
++  }
++  if (!list.empty()) {
++    Request("POST", SessionPath(session.id) + "/properties", json{{"properties", list}}.dump());
++  }
++}
++
++void PublishAll() {
++  for (const auto& [object, session] : GetState().sessions) {
++    if (session.hosted) {
++      Publish(session);
++    }
++  }
++}
++
++}  // namespace
++
++void SetSettings(const NetplaySettings* settings) {
++  g_netplay_settings = settings;
++}
++
++bool Enabled() {
++#if REX_PLATFORM_WIN32
++  return !Server().empty();
++#else
++  return false;  // the server connection is written for Windows only
++#endif
++}
++
++u64 OnlineXuid() {
++  return 0x0009000000000000ull | MachineNumber();
++}
++
++std::string Gamertag() {
++  return std::format("Player{:04X}", u32(MachineNumber() & 0xFFFF));
++}
++
++void SetContext(u8* /*base*/, u32 user_index, u32 context_id, u32 context_value) {
++  if (!Enabled() || user_index) {
++    return;
++  }
++  std::lock_guard lock(GetState().mutex);
++  const auto value = Context(context_id, context_value);
++  auto& stored = GetState().values[context_id];
++  if (stored != value) {
++    stored = value;
++    PublishAll();
++  }
++}
++
++void SetProperty(u8* base, u32 user_index, u32 property_id, u32 value_size, u32 value_ptr) {
++  const u32 type = property_id >> 28;
++  const bool variable = type == 4 || type == 6;
++  if (!Enabled() || user_index || !value_ptr || value_size > (variable ? 1000u : 8u)) {
++    return;
++  }
++  std::vector<u8> value;
++  if (variable) {
++    value = Variable(property_id, base + value_ptr, value_size);
++  } else {
++    u8 data[16] = {};
++    data[0] = u8(type);
++    std::memcpy(data + 8, base + value_ptr, value_size);
++    value = Value(property_id, data);
++  }
++  std::lock_guard lock(GetState().mutex);
++  auto& stored = GetState().values[property_id];
++  if (stored != value) {
++    stored = value;
++    PublishAll();
++  }
++}
++
++void CreateSession(u8* base, u32 session_ptr, u32 flags, u32 public_slots, u32 private_slots,
++                   u32 session_info_ptr, u32 nonce_ptr) {
++  if (!Enabled() || !session_info_ptr) {
++    return;
++  }
++  std::lock_guard lock(GetState().mutex);
++  Register();
++  Session session;
++  session.flags = flags;
++  if (!(flags & kFlagHost)) {
++    // Joining: the title passes the session it found.
++    session.id = Load64(base, session_info_ptr);
++    GetState().sessions[session_ptr] = session;
++    return;
++  }
++
++  std::random_device random;
++  session.id = 0x8000000000000000ull |
++               (((u64(random()) << 32) | random()) & 0x00FFFFFFFFFFFFFFull);
++  session.hosted = true;
++  const u64 nonce = (u64(random()) << 32) | random();
++  if (nonce_ptr) {
++    Store64(base, nonce_ptr, nonce);
++  }
++
++  // XSESSION_INFO: XNKID, XNADDR (36 bytes), XNKEY.
++  u8* info = base + session_info_ptr;
++  std::memset(info, 0, 60);
++  Store64(base, session_info_ptr, session.id);
++  const u32 local = __builtin_bswap32(LocalAddress());
++  std::memcpy(info + 8, &local, 4);
++  std::memcpy(info + 12, &local, 4);
++  info[16] = u8(kPort >> 8);
++  info[17] = u8(kPort & 0xFF);
++  for (int i = 0; i < 6; ++i) {
++    info[18 + i] = u8(MacNumber() >> (40 - 8 * i));
++  }
++  for (int i = 44; i < 60; ++i) {
++    info[i] = u8(random());
++  }
++
++  const json request = {{"xuid", Hex(OnlineXuid())},
++                        {"title", "Resident Evil: Operation Raccoon City"},
++                        {"mediaId", "00000000"},
++                        {"version", "0.0.0.0"},
++                        {"sessionId", std::format("{:016x}", session.id)},
++                        {"flags", flags},
++                        {"publicSlotsCount", public_slots},
++                        {"privateSlotsCount", private_slots},
++                        {"hostAddress", AddressText()},
++                        {"macAddress", Mac()},
++                        {"port", kPort}};
++  Request("POST",
++          std::format("/title/{:08X}/sessions", CurrentXAM().GetContentManager().GetTitleID()),
++          request.dump());
++  GetState().sessions[session_ptr] = session;
++  Publish(session);
++}
++
++void DeleteSession(u32 session_ptr) {
++  if (!Enabled()) {
++    return;
++  }
++  std::lock_guard lock(GetState().mutex);
++  auto it = GetState().sessions.find(session_ptr);
++  if (it == GetState().sessions.end()) {
++    return;
++  }
++  if (it->second.hosted) {
++    Request("DELETE", SessionPath(it->second.id), "");
++  }
++  GetState().sessions.erase(it);
++}
++
++void ModifySession(u32 session_ptr, u32 flags, u32 public_slots, u32 private_slots) {
++  if (!Enabled()) {
++    return;
++  }
++  std::lock_guard lock(GetState().mutex);
++  auto it = GetState().sessions.find(session_ptr);
++  if (it == GetState().sessions.end() || !it->second.hosted) {
++    return;
++  }
++  it->second.flags |= flags;
++  const json request = {{"flags", it->second.flags},
++                        {"publicSlotsCount", public_slots},
++                        {"privateSlotsCount", private_slots}};
++  Request("POST", SessionPath(it->second.id) + "/modify", request.dump());
++}
++
++void JoinLocal(u32 session_ptr) {
++  if (!Enabled()) {
++    return;
++  }
++  std::lock_guard lock(GetState().mutex);
++  auto it = GetState().sessions.find(session_ptr);
++  if (it == GetState().sessions.end()) {
++    return;
++  }
++  const json request = {{"xuids", json::array({Hex(OnlineXuid())})},
++                        {"privateSlots", json::array({false})}};
++  Request("POST", SessionPath(it->second.id) + "/join", request.dump());
++}
++
++void Search(u8* base, u32 proc_index, u32 max_results, u32 num_users, u32 num_props, u32 num_ctx,
++            u32 props_ptr, u32 ctx_ptr, u32 buffer_size, u32 results_ptr) {
++  // XSESSION_SEARCHRESULT_HEADER is 8 bytes, each XSESSION_SEARCHRESULT 92.
++  constexpr u32 kHeader = 8, kResult = 92;
++  if (!Enabled() || !results_ptr || buffer_size < kHeader) {
++    return;
++  }
++  std::lock_guard lock(GetState().mutex);
++  Register();
++  std::memset(base + results_ptr, 0, buffer_size);
++
++  json filters = json::array();
++  for (u32 i = 0; i < std::min(num_ctx, 64u); ++i) {
++    const auto value = Context(Load32(base, ctx_ptr + i * 8), Load32(base, ctx_ptr + i * 8 + 4));
++    filters.push_back(Encode(value.data(), value.size()));
++  }
++  for (u32 i = 0; i < std::min(num_props, 64u); ++i) {
++    // XUSER_PROPERTY: id, 4 bytes of padding, X_USER_DATA.
++    const u32 at = props_ptr + i * 24;
++    const auto value = Value(Load32(base, at), base + at + 8);
++    filters.push_back(Encode(value.data(), value.size()));
++  }
++
++  const std::string title =
++      std::format("/title/{:08X}/sessions", CurrentXAM().GetContentManager().GetTitleID());
++  const json request = {{"searchIndex", proc_index},
++                        {"resultsCount", max_results},
++                        {"numUsers", num_users},
++                        {"searcher_xuid", Hex(OnlineXuid())},
++                        {"filters", filters}};
++  std::string response;
++  if (Request("POST", title + "/search", request.dump(), &response) != 201) {
++    return;
++  }
++  const json found = json::parse(response, nullptr, false);
++  if (!found.is_array()) {
++    return;
++  }
++  const u32 count = std::min({u32(found.size()), max_results, (buffer_size - kHeader) / kResult});
++  u32 extra = results_ptr + kHeader + count * kResult;
++  const u32 end = results_ptr + buffer_size;
++  u32 written = 0;
++  for (u32 i = 0; i < count; ++i) {
++    const json& s = found[i];
++    const u32 at = results_ptr + kHeader + written * kResult;
++    u8* info = base + at;
++    const std::string id = s.value("id", "");
++    const u64 session_id = std::strtoull(id.c_str(), nullptr, 16);
++    if (!session_id) {
++      continue;
++    }
++    Store64(base, at, session_id);
++    unsigned address[4] = {127, 0, 0, 1};
++#pragma clang diagnostic push
++#pragma clang diagnostic ignored "-Wdeprecated-declarations"
++    std::sscanf(s.value("hostAddress", "").c_str(), "%u.%u.%u.%u", &address[0], &address[1],
++                &address[2], &address[3]);
++#pragma clang diagnostic pop
++    for (int b = 0; b < 4; ++b) {
++      info[8 + b] = info[12 + b] = u8(address[b]);
++    }
++    const u32 port = s.value("port", u32(kPort));
++    info[16] = u8(port >> 8);
++    info[17] = u8(port & 0xFF);
++    const u64 mac = std::strtoull(s.value("macAddress", "").c_str(), nullptr, 16);
++    for (int b = 0; b < 6; ++b) {
++      info[18 + b] = u8(mac >> (40 - 8 * b));
++    }
++    std::memset(info + 44, 0xA5, 16);  // key exchange key
++    Store32(base, at + 60, s.value("openPublicSlotsCount", 0u));
++    Store32(base, at + 64, s.value("openPrivateSlotsCount", 0u));
++    Store32(base, at + 68, s.value("filledPublicSlotsCount", 0u));
++    Store32(base, at + 72, s.value("filledPrivateSlotsCount", 0u));
++
++    std::string text;
++    json properties;
++    if (Request("GET", title + "/" + id + "/properties", "", &text) == 200) {
++      properties = json::parse(text, nullptr, false);
++    }
++    std::vector<std::vector<u8>> contexts, others;
++    if (properties.is_object() && properties.contains("properties")) {
++      for (const json& entry : properties["properties"]) {
++        if (!entry.is_string()) {
++          continue;
++        }
++        std::vector<u8> value = Decode(entry.get<std::string>());
++        if (value.size() < 20) {
++          continue;
++        }
++        if (value[4] == 0) {
++          contexts.push_back(std::move(value));
++        } else {
++          others.push_back(std::move(value));
++        }
++      }
++    }
++    u32 needed = u32(contexts.size() * 8 + others.size() * 24);
++    for (const auto& value : others) {
++      needed += u32(value.size() - 20 + 3) & ~3u;
++    }
++    if (needed && extra + needed <= end) {
++      if (!contexts.empty()) {
++        Store32(base, at + 80, u32(contexts.size()));
++        Store32(base, at + 88, extra);
++        for (const auto& value : contexts) {
++          u32 property;
++          std::memcpy(&property, value.data(), 4);
++          Store32(base, extra, property);
++          std::memcpy(base + extra + 4, value.data() + 12, 4);
++          extra += 8;
++        }
++      }
++      if (!others.empty()) {
++        Store32(base, at + 76, u32(others.size()));
++        Store32(base, at + 84, extra);
++        u32 data = extra + u32(others.size() * 24);
++        for (const auto& value : others) {
++          u32 property;
++          std::memcpy(&property, value.data(), 4);
++          Store32(base, extra, property);
++          std::memcpy(base + extra + 8, value.data() + 4, 16);
++          if (value[4] == 4 || value[4] == 6) {
++            const u32 size = u32(value.size() - 20);
++            Store32(base, extra + 16, size);
++            Store32(base, extra + 20, size ? data : 0);
++            std::memcpy(base + data, value.data() + 20, size);
++            data += (size + 3) & ~3u;
++          }
++          extra += 24;
++        }
++        extra = data;
++      }
++    }
++    ++written;
++  }
++  Store32(base, results_ptr, written);
++  Store32(base, results_ptr + 4, written ? results_ptr + kHeader : 0);
++  REXXAM_INFO("netplay: search returned {} sessions", written);
++}
++
++u64 SessionId(const u8* id) {
++  u64 value;
++  std::memcpy(&value, id, 8);
++  return __builtin_bswap64(value);
++}
++
++void PublishQos(u64 session_id, const u8* data, u32 size) {
++  std::lock_guard lock(GetState().mutex);
++  // The server keeps the raw body of a form post.
++  Request("POST", SessionPath(session_id) + "/qos",
++          std::string(reinterpret_cast<const char*>(data), size), nullptr,
++          L"Content-Type: application/x-www-form-urlencoded");
++}
++
++bool FetchQos(u64 session_id, std::string* data) {
++  std::lock_guard lock(GetState().mutex);
++  const int status = Request("GET", SessionPath(session_id) + "/qos", "", data);
++  if (status != 200) {
++    data->clear();
++  }
++  return status == 200 || status == 204;
++}
++
++void WriteMac(u8* out) {
++  for (int i = 0; i < 6; ++i) {
++    out[i] = u8(MacNumber() >> (40 - 8 * i));
++  }
++}
++
++u32 LocalAddress() {
++  const u32 named = NamedAddress();
++  return named ? named : 0x7F000001u;
++}
++
++bool HasLocalAddress() {
++  return Enabled() && NamedAddress();
++}
++
++}  // namespace rex::xam::netplay
