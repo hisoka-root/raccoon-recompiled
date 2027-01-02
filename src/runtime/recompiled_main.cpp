@@ -3,6 +3,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -10,6 +11,7 @@
 
 #include <rex/app/title_app.h>
 #include <rex/kernel/title_paths.h>
+#include <rex/kernel/title_runtime.h>
 #include <rex/logging/log_category.h>
 #include <rex/path_settings.h>
 #include <rex/platform/process.h>
@@ -17,6 +19,7 @@
 #include <rex/setting.h>
 #include <rex/ui/dialog.h>
 #include <rex/ui/ui_system.h>
+#include <rex/xam/content_manager.h>
 
 #include "generated/default/raccoon_recompiled_init.h"
 #include "launcher/game_folder.h"
@@ -89,6 +92,50 @@ void RememberFolder(const std::filesystem::path& file, const std::filesystem::pa
   std::filesystem::create_directories(file.parent_path(), error);
   const std::u8string text = folder.u8string();
   std::ofstream(file, std::ios::binary) << std::string(text.begin(), text.end()) << '\n';
+}
+
+// Xbox 360 content packages start with one of these signatures.
+bool IsContentPackage(const std::filesystem::path& path) {
+  std::ifstream file(path, std::ios::binary);
+  std::array<char, 4> magic{};
+  if (!file.read(magic.data(), magic.size())) {
+    return false;
+  }
+  const std::string text(magic.data(), magic.size());
+  return text == "LIVE" || text == "PIRS" || text == "CON ";
+}
+
+// Installs the player's own add-on packages that are not installed yet. The SDK unpacks them
+// into its content folder and leaves the originals alone.
+// third_party/rexglue-sdk/include/rex/xam/content_manager.h (InstallContent).
+void InstallAddOns(rex::xam::IContentManager& content, const std::filesystem::path& folder) {
+  std::error_code error;
+  if (!std::filesystem::is_directory(folder, error)) {
+    return;
+  }
+  std::set<std::string> installed;
+  for (const auto& package : content.ListInstalledPackages()) {
+    installed.insert(package.data.GetFileName());
+  }
+  int added = 0, failed = 0;
+  std::filesystem::recursive_directory_iterator it(folder, error);
+  for (; !error && it != std::filesystem::recursive_directory_iterator(); it.increment(error)) {
+    const std::u8string name = it->path().filename().u8string();
+    std::error_code type_error;
+    if (!it->is_regular_file(type_error) ||
+        installed.contains(std::string(name.begin(), name.end())) ||
+        !IsContentPackage(it->path())) {
+      continue;
+    }
+    if (auto result = content.InstallContent(it->path()); result) {
+      ++added;
+    } else {
+      ++failed;
+      REXLOG_WARN("Add-on package not installed: {}", result.error().message);
+    }
+  }
+  REXLOG_INFO("Add-on packages: {} already installed, {} added, {} failed", installed.size(), added,
+              failed);
 }
 
 }  // namespace
@@ -200,8 +247,18 @@ class RaccoonRecompiledApp : public rex::app::TitleApp {
     return rex::Ok();
   }
 
-  rex::Result<void> OnTitleLaunch(rex::kernel::TitleRuntime&) override {
+  rex::Result<void> OnTitleLaunch(rex::kernel::TitleRuntime& runtime) override {
     REXLOG_INFO("Raccoon Recompiled title loaded; starting guest title");
+    std::filesystem::path add_ons = FolderFromEnvironment(ORC_ENV_NAME("ORC_DLC_DIR"));
+    if (add_ons.empty()) {
+      // Made up front so players can find where their packages go.
+      add_ons = REX_PATHS().user_root.Get() / "dlc";
+      std::error_code error;
+      std::filesystem::create_directories(add_ons, error);
+    }
+    const std::u8string shown = add_ons.u8string();
+    REXLOG_INFO("Add-on package folder: {}", std::string(shown.begin(), shown.end()));
+    InstallAddOns(runtime.GetContentManager(), add_ons);
     return rex::Ok();
   }
 

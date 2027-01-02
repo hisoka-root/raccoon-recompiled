@@ -74,6 +74,24 @@ A release holds **no game files and no code translated from them**. It holds a s
 
 Setup downloads about 600 MB of Microsoft's C++ and Windows libraries, under [Microsoft's license terms](https://visualstudio.microsoft.com/license-terms/). Nothing else is downloaded, and Visual Studio is not needed. The game is built into `built\`, saves and settings go to `user\` (or where RecompLauncher says), and a failed setup leaves its details in `setup.log`. That log can quote code translated from the game, so do not post it publicly. Do not share the `built` folder.
 
+## Using your DLC
+
+If you own downloadable content for the US Xbox 360 release, the game can use it. You need the package files from your own console. On an Xbox 360 drive they are normally in `Content\0000000000000000\4343081D\00000002\`, and have long names with no file extension.
+
+1. Start the game once. It creates a `dlc` folder next to your saves.
+2. Copy the package files into that folder. Do not unpack or rename them.
+3. Start the game again. New packages are installed at startup.
+
+Where the `dlc` folder is:
+
+| How you installed | Folder |
+|---|---|
+| Windows, by hand | `user\dlc` beside `raccoon_recompiled.exe` |
+| Linux AppImage | `~/.local/share/raccoon-recompiled/user/dlc` (or under `XDG_DATA_HOME`) |
+| RecompLauncher | `dlc` inside the folder it keeps this game's saves in. The game's log names it in the line `Add-on package folder`. |
+
+The Echo Six prologue, weapon and costume packs have been tried on Windows. Nemesis is a multiplayer mode and is not supported. No DLC is included with this project.
+
 ## Installing on Linux (untested)
 
 The Linux release is one file, `RaccoonRecompiled-v<version>-Linux-x64.AppImage`. It needs a 64-bit PC with glibc 2.39 or newer (Ubuntu 24.04, Fedora 40 or newer; `ldd --version` shows yours), a Vulkan-capable graphics driver and about 6 GB of free space. **Nobody has run the game on Linux yet**, so expect problems and please report them.
