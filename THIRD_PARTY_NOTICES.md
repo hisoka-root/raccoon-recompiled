@@ -18,7 +18,7 @@ The `rex*.dll` libraries are built from the [ReXGlue SDK](https://github.com/rex
 
 ## AMD FidelityFX Super Resolution 1 and Contrast Adaptive Sharpening
 
-The upscaling and sharpening shaders in `rexui` are built from AMD's [FSR 1](https://github.com/GPUOpen-Effects/FidelityFX-FSR) and [CAS](https://github.com/GPUOpen-Effects/FidelityFX-CAS) headers (`third_party/fidelityfx`), MIT license:
+The upscaling and sharpening shaders in the graphics libraries are built from AMD's [FSR 1](https://github.com/GPUOpen-Effects/FidelityFX-FSR) and [CAS](https://github.com/GPUOpen-Effects/FidelityFX-CAS) headers (`third_party/fidelityfx`), MIT license:
 
 Copyright (c) 2017-2019 and 2021 Advanced Micro Devices, Inc. All rights reserved.
 

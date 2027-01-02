@@ -2,11 +2,14 @@
 """Compile the CAS and FSR 1 presentation shaders into the headers that patches/0037 carries.
 
 Only needed when a shader changes. Run on Windows after applying the SDK patches; it uses fxc from
-the Windows SDK and AMD's headers in third_party/fidelityfx.
+the Windows SDK for Direct3D 12 (.hlsl), glslangValidator for Vulkan (.frag) and AMD's headers in
+third_party/fidelityfx. Pass the path of glslangValidator (from the Vulkan SDK, or built from the
+SDK's thirdparty/glslang) unless it is on PATH.
 """
 
 from __future__ import annotations
 
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -21,6 +24,10 @@ PROGRAMS = (
 
 
 def main() -> int:
+    glslang = sys.argv[1] if len(sys.argv) > 1 else shutil.which("glslangValidator")
+    if not glslang:
+        print("Give the path of glslangValidator.", file=sys.stderr)
+        return 2
     kits = Path(r"C:\Program Files (x86)\Windows Kits\10\bin")
     compilers = sorted(kits.glob("*/x64/fxc.exe"))
     if not compilers:
@@ -32,6 +39,11 @@ def main() -> int:
             [str(compilers[-1]), "/nologo", "/T", "ps_5_1", "/E", "main", "/O3",
              "/I", str(ROOT / "third_party" / "fidelityfx"), "/Vn", symbol, "/Fh", str(header),
              str(SHADERS / f"{name}.hlsl")],
+            check=True,
+        )
+        subprocess.run(
+            [glslang, "-V", f"-I{ROOT / 'third_party' / 'fidelityfx'}", "--vn", symbol,
+             "-o", str(SHADERS / "vulkan_spirv" / f"{name}.h"), str(SHADERS / f"{name}.frag")],
             check=True,
         )
     return 0

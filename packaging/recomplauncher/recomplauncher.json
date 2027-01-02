@@ -76,7 +76,7 @@
     {
       "id": "upscaling",
       "label": "Upscaling and Sharpening",
-      "help": "How the picture is fitted to your screen. Direct3D 12 only, and does nothing if Internal Resolution is larger than your screen.",
+      "help": "How the picture is fitted to your screen. Does nothing if Internal Resolution is larger than your screen.",
       "group": "Graphics",
       "in": "args",
       "choices": [
